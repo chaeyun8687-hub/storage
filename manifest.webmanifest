@@ -1,0 +1,10 @@
+{
+  "name": "공부 기록장",
+  "short_name": "공부 기록장",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fffaf6",
+  "theme_color": "#e2457a",
+  "lang": "ko"
+}
