@@ -287,6 +287,28 @@ async function readIsbnFromFile(file){
   catch (e) { return null; }
   finally { URL.revokeObjectURL(url); }
 }
+let tessP = null;
+function loadTesseract(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tessP) tessP = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => window.Tesseract ? res(window.Tesseract) : rej(new Error('tess'));
+    s.onerror = () => { tessP = null; rej(new Error('tess')); };
+    document.head.append(s);
+  });
+  return tessP;
+}
+// 바코드 아래 인쇄된 숫자를 글자 인식으로 읽기 (숫자와 하이픈만)
+async function readIsbnByOcr(file){
+  const T = await loadTesseract();
+  const worker = await T.createWorker('eng');
+  try {
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789-' });
+    const { data } = await worker.recognize(file);
+    return extractIsbn(data.text);
+  } finally { await worker.terminate(); }
+}
 let liveReader = null;
 async function startLive(onIsbn){
   const Z = await loadZX();
@@ -478,9 +500,13 @@ function openBarcodeAdd(cat, done){
   };
   const onFile = async (f) => {
     $('bcMsg').textContent = '바코드를 읽는 중이에요…';
-    const c = await readIsbnFromFile(f);
+    let c = await readIsbnFromFile(f);
+    if (!c) {
+      $('bcMsg').textContent = '바코드가 안 읽혀서 아래 숫자를 읽는 중이에요… (처음에는 조금 걸려요)';
+      try { c = await readIsbnByOcr(f); } catch (err) { c = null; }
+    }
     if (c) { $('bcMsg').textContent = ''; showForm(c); }
-    else $('bcMsg').textContent = '사진에서 바코드를 찾지 못했어요. 더 가까이, 밝게 다시 찍거나 ISBN을 직접 입력해 주세요.';
+    else $('bcMsg').textContent = '바코드와 숫자 모두 읽지 못했어요. 더 가까이, 밝게 다시 찍거나 ISBN을 직접 입력해 주세요.';
   };
   $('bcCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
   $('bcPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
