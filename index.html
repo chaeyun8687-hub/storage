@@ -441,9 +441,7 @@ function openBarcodeAdd(cat, done){
   openModal(`
     <div class="row"><h3 class="grow">${CATS[cat]} 바코드로 추가</h3><button class="sm" id="mClose">닫기</button></div>
     <div id="bcStep1" class="row">
-      <label class="fileLbl primary">바코드 사진 찍기<input type="file" accept="image/*" capture="environment" id="bcCam"></label>
-      <label class="fileLbl">앨범에서 고르기<input type="file" accept="image/*" id="bcPick"></label>
-      <button id="bcLive">카메라로 바로 찍기</button>
+      <button id="bcLive">카메라 다시 켜기</button>
     </div>
     <div id="bcLiveBox" class="hidden">
       <div id="liveBox" class="liveBox"></div>
@@ -480,23 +478,8 @@ function openBarcodeAdd(cat, done){
     $('bcIsbnShow').textContent = info.title ? 'ISBN ' + c + ' · 정보를 채웠어요. 확인하고 저장해 주세요.' : 'ISBN ' + c + ' · 정보를 찾지 못했어요. 직접 입력해 주세요.';
   };
 
-  // 사진: ZXing-WASM으로 바코드 → 안 되면 숫자 읽기
-  const onFile = async (f) => {
-    $('bcMsg').textContent = '바코드를 읽는 중이에요…';
-    let c = null;
-    try { c = await scanPhoto(f, t => $('bcMsg').textContent = t); } catch (err) { c = null; }
-    if (!c) {
-      $('bcMsg').textContent = '바코드가 안 읽혀서 숫자를 읽는 중이에요… (처음에는 조금 걸려요)';
-      try { c = await readIsbnByOcr(f); } catch (err) { c = null; }
-    }
-    if (c) { $('bcMsg').textContent = ''; showForm(c); }
-    else $('bcMsg').textContent = '바코드와 숫자 모두 읽지 못했어요. 더 가까이, 밝게 다시 찍거나 ISBN을 직접 입력해 주세요.';
-  };
-  $('bcCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
-  $('bcPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
-
   // 실시간: ZXing-WASM (100ms마다 가로 스캔 띠 검사, 연속 초점, 플래시)
-  $('bcLive').onclick = async () => {
+  const startLive = async () => {
     $('bcLiveBox').classList.remove('hidden');
     $('bcMsg').textContent = '카메라를 켜는 중이에요…';
     try {
@@ -508,6 +491,9 @@ function openBarcodeAdd(cat, done){
       $('bcLiveBox').classList.add('hidden');
     }
   };
+  $('bcLive').onclick = startLive;
+  // 바코드로 추가를 누르면 카메라를 바로 켬
+  startLive();
   $('bcTorch').onclick = async () => { const on = await toggleTorch(); $('bcTorch').textContent = on ? '플래시 끄기' : '플래시 켜기'; };
   $('bcLiveStop').onclick = () => { stopLiveScan(); $('bcLiveBox').classList.add('hidden'); $('bcMsg').textContent = ''; };
   // 실시간 화면에서 숫자 읽기 (바코드가 안 읽힐 때)
