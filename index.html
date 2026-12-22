@@ -111,7 +111,7 @@ tr.tot td{background:var(--sub);font-weight:700}
   <div class="mbox" id="mbox"></div>
 </div>
 
-<script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js"></script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
@@ -135,7 +135,7 @@ let me = null;
 let days = {};                                   // 'YYYY-MM-DD' → 기록
 let items = { kbook:{}, ebook:{}, videos:{} };   // 목록
 let plan = { l:60, f:40, e:60, k:60, m:60 };
-let view = 'home', cur = new Date(), wk = monday(new Date()), yr = new Date().getFullYear();
+let view = 'home', cur = new Date(), wk = null, yr = new Date().getFullYear();
 let loaded = false;
 
 /* ---------- 날짜·숫자 ---------- */
@@ -269,7 +269,7 @@ function loadZX(){
   if (window.ZXing) return Promise.resolve(window.ZXing);
   if (!zxP) zxP = new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = 'https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js';
+    s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js';
     s.onload = () => window.ZXing ? res(window.ZXing) : rej(new Error('zx'));
     s.onerror = () => { zxP = null; rej(new Error('zx')); };
     document.head.append(s);
@@ -505,7 +505,8 @@ function openBarcodeAdd(cat, done){
 
 /* ---------- 주간 ---------- */
 function renderWeek(){
-  const days7 = [...Array(7)].map((_,i) => addD(wk, i)), dss = days7.map(iso), tds = iso(today());
+  if (!wk) wk = monday(new Date());
+  const days7 =[...Array(7)].map((_,i) => addD(wk, i)), dss = days7.map(iso), tds = iso(today());
   let div = 7; const t = today();
   if (t < days7[0]) div = 0; else if (t <= days7[6]) div = Math.round((t - days7[0]) / 864e5) + 1;
   const rows = [...S.slice(0,3).map(([k,n]) => [n,[k],0]), ['영어 합계', ENG, 1], ...S.slice(3).map(([k,n]) => [n,[k],0]), ['영어 外 합계', OTH, 1], ['합계', [...ENG,...OTH], 1]];
