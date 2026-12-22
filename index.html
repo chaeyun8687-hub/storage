@@ -5,347 +5,678 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>공부 기록장</title>
 <style>
-:root{--bg:#fffaf6;--ink:#2b2230;--mute:#8a7f8e;--line:#e9e0e6;--card:#fff;--pink:#e2457a;--pinkbg:#fde8ef;--ok:#2f9e6e}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:2px solid var(--line);background:var(--card);flex-wrap:wrap}
+:root{--bg:#fffaf6;--ink:#2b2230;--mute:#8a7f8e;--line:#e9e0e6;--card:#fff;--pink:#e2457a;--pinkbg:#fde8ef;--sub:#f5f0f4;--ok:#2f9e6e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans KR",system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:var(--card);border-bottom:2px solid var(--line);flex-wrap:wrap}
 h1{font-size:22px;margin:0}
 #who{font-size:13px;color:var(--mute)}
-main{max-width:960px;margin:0 auto;padding:16px}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{flex:none;border:0;background:none;padding:8px 12px;min-height:40px;border-radius:20px;color:var(--mute);font-size:15px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--pinkbg);color:var(--pink);font-weight:700}
+main{max-width:1000px;margin:0 auto;padding:14px 14px 60px}
 button,input,select,textarea{font:inherit;color:inherit}
-button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button{min-height:42px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
 button.primary{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:700}
-input,select,textarea{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%}
-textarea{min-height:70px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-.bar input#q{flex:1 1 220px}
-.bar .isbnrow{display:flex;gap:6px;flex:1 1 260px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
-.card .cov{width:100%;aspect-ratio:3/4;object-fit:cover;background:#f5f0f4;display:grid;place-items:center;color:var(--mute);font-size:13px}
-.card .cov img{width:100%;height:100%;object-fit:cover}
-.card .body{padding:10px 12px;display:grid;gap:4px}
-.card b{font-size:15px;line-height:1.3}
+button.sm{min-height:34px;padding:0 10px;font-size:13px}
+input,select,textarea{min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%}
+textarea{min-height:70px;resize:vertical}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
 .mini{font-size:13px;color:var(--mute)}
+.msg{font-size:14px;color:var(--pink);min-height:1.3em;margin:6px 0 0}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:right}
+th{background:var(--sub);text-align:center;font-weight:500;color:var(--mute)}
+td:first-child,th:first-child{text-align:center;font-weight:500}
+tr.tot td{background:var(--sub);font-weight:700}
+.meter{height:20px;background:var(--sub);border-radius:10px;position:relative;overflow:hidden;flex:1}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--pink);border-radius:10px}
+.meter i.done{background:var(--ok)}
+.meter span{position:absolute;right:8px;top:0;line-height:20px;font-size:12px;font-weight:700}
+.subj{display:grid;grid-template-columns:7em minmax(0,1fr) 5em;gap:10px;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
+.subj input{width:4.2em;text-align:right;padding:0 6px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.bk{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.bk .cv{width:100%;aspect-ratio:3/4;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:13px;overflow:hidden}
+.bk .cv img{width:100%;height:100%;object-fit:cover}
+.bk .bd{padding:10px 12px;display:grid;gap:6px}
+.bk b{font-weight:700;line-height:1.3}
 .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--pinkbg);color:var(--pink);font-weight:700;justify-self:start}
-.tag.done{background:#e3f5ec;color:var(--ok)}
-.modal{position:fixed;inset:0;background:rgba(20,12,20,.55);display:grid;place-items:center;padding:12px;z-index:10}
+.stars{display:flex;gap:4px;flex-wrap:wrap}
+.stars button{min-height:32px;padding:0 8px;font-size:13px}
+.stars button.on{background:var(--pink);border-color:var(--pink);color:#fff}
+.photos{display:flex;flex-wrap:wrap;gap:8px}
+.photos .ph{position:relative;width:84px;height:84px;border-radius:10px;overflow:hidden;background:var(--sub)}
+.photos .ph img{width:100%;height:100%;object-fit:cover}
+.photos .ph button{position:absolute;top:4px;right:4px;min-height:24px;padding:0 6px;font-size:11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:0}
+.addbtn{width:84px;height:84px;border:2px dashed var(--line);border-radius:10px;display:grid;place-items:center;font-size:13px;color:var(--mute);cursor:pointer;text-align:center}
+.addbtn input{position:absolute;width:1px;height:1px;opacity:0}
+.fileLbl{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
+.fileLbl input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.modal{position:fixed;inset:0;background:rgba(20,12,20,.55);display:grid;place-items:center;padding:12px;z-index:20}
 .modal[hidden]{display:none}
-.mbox{background:var(--card);border-radius:16px;width:min(100%,560px);max-height:calc(100vh - 24px);overflow:auto;padding:16px 18px;display:grid;gap:10px}
-.mbox h3{margin:0;font-size:19px}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.row2 label,.mbox label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
-.cov-form{width:110px;height:150px;border-radius:6px;overflow:hidden;background:#f5f0f4;display:grid;place-items:center}
-.cov-form img{width:100%;height:100%;object-fit:cover}
-.btns{display:flex;gap:8px;flex-wrap:wrap}
-.btns .spacer{flex:1}
-video{width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;object-fit:cover}
-.msg{font-size:14px;color:var(--pink);min-height:1.3em;margin:0}
-.center{text-align:center;padding:40px 0}
+.mbox{background:var(--card);border-radius:16px;width:min(100%,540px);max-height:calc(100vh - 24px);overflow:auto;padding:16px 18px;display:grid;gap:10px}
+.mbox h3{margin:0;font-size:18px}
+.mbox label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.mbox video{width:100%;border-radius:12px;background:#000;aspect-ratio:4/3;object-fit:cover}
+.pick{display:grid;gap:6px;max-height:50vh;overflow:auto}
+.pick button{text-align:left;min-height:48px}
+.hidden{display:none!important}
+.dayNav{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.dayNav h2{margin:0;font-size:19px;flex:1;text-align:center}
+.refs{display:grid;gap:6px;margin-top:6px}
+.ref{display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--sub);border-radius:10px}
+.ref img{width:34px;height:46px;object-fit:cover;border-radius:3px;flex:none}
 </style>
 </head>
 <body>
 <header>
   <h1>공부 기록장</h1>
-  <div><span id="who"></span> <button id="out" hidden>로그아웃</button></div>
+  <div class="row"><span id="who"></span><button id="out" class="sm" hidden>로그아웃</button></div>
 </header>
 
-<main>
-  <section id="login" hidden class="center">
-    <p>로그인하면 책 기록을 볼 수 있어요.</p>
-    <button class="primary" id="gbtn">구글로 로그인</button>
-  </section>
+<section id="login" hidden style="text-align:center;padding:60px 16px">
+  <p>로그인하면 기록을 볼 수 있어요.</p>
+  <button class="primary" id="gbtn">구글로 로그인</button>
+</section>
 
-  <section id="app" hidden>
-    <div class="bar">
-      <input id="q" placeholder="제목·글쓴이·단계·시리즈 검색" aria-label="검색">
-      <button class="primary" id="scan">바코드 스캔</button>
-      <div class="isbnrow">
-        <input id="isbnIn" placeholder="ISBN 직접 입력 (13자리)" inputmode="numeric" aria-label="ISBN">
-        <button id="isbnAdd">추가</button>
-      </div>
-    </div>
-    <p class="msg" id="listMsg"></p>
-    <div class="grid" id="list"></div>
-  </section>
+<nav id="nav" role="tablist" hidden>
+  <button data-v="home">홈</button>
+  <button data-v="day">일일기록</button>
+  <button data-v="week">주간</button>
+  <button data-v="month">월별</button>
+  <button data-v="plan">계획</button>
+  <button data-v="kbook">한글책</button>
+  <button data-v="ebook">영어책</button>
+  <button data-v="videos">영상</button>
+  <button data-v="settings">설정</button>
+</nav>
+
+<main id="app" hidden>
+  <section id="v-home"></section>
+  <section id="v-day" hidden></section>
+  <section id="v-week" hidden></section>
+  <section id="v-month" hidden></section>
+  <section id="v-plan" hidden></section>
+  <section id="v-kbook" hidden></section>
+  <section id="v-ebook" hidden></section>
+  <section id="v-videos" hidden></section>
+  <section id="v-settings" hidden></section>
 </main>
 
-<!-- 바코드 스캔 -->
-<div id="scanBox" class="modal" hidden role="dialog" aria-modal="true" aria-label="바코드 스캔">
-  <div class="mbox">
-    <h3>바코드 스캔</h3>
-    <video id="vid" playsinline muted></video>
-    <p class="mini" id="scanMsg">카메라를 준비하는 중이에요…</p>
-    <div class="btns"><button id="scanX">닫기</button></div>
-  </div>
-</div>
-
-<!-- 책 추가·수정 -->
-<div id="form" class="modal" hidden role="dialog" aria-modal="true" aria-label="책 정보">
-  <div class="mbox">
-    <h3 id="fT">책 추가</h3>
-    <div style="display:flex;gap:14px;align-items:flex-start">
-      <div class="cov-form" id="fCov"></div>
-      <div style="flex:1;display:grid;gap:8px;min-width:0">
-        <label>ISBN<input id="fIsbn" readonly></label>
-        <label>제목<input id="fTitle" maxlength="200"></label>
-        <label>글쓴이<input id="fAuthor" maxlength="200"></label>
-      </div>
-    </div>
-    <div class="row2">
-      <label>출판사<input id="fPublisher" maxlength="120"></label>
-      <label>단계<input id="fStage" placeholder="예: J3, JK5" maxlength="20"></label>
-    </div>
-    <label>시리즈 표시<input id="fSeries" placeholder="예: (Nate the Great #02) (32권)" maxlength="160"></label>
-    <div class="row2">
-      <label>평점
-        <select id="fScore">
-          <option value="0">없음</option><option value="1">1점</option><option value="2">2점</option>
-          <option value="3">3점</option><option value="4">4점</option><option value="5">5점</option>
-        </select>
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink)"><input type="checkbox" id="fLoan" style="width:22px;height:22px;min-height:0"> 대출완료</label>
-    </div>
-    <label>메모<textarea id="fMemo" maxlength="1000"></textarea></label>
-    <p class="msg" id="fMsg"></p>
-    <div class="btns">
-      <button class="primary" id="fSave">저장</button>
-      <button id="fDel" hidden>삭제</button>
-      <span class="spacer"></span>
-      <button id="fX">닫기</button>
-    </div>
-  </div>
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true">
+  <div class="mbox" id="mbox"></div>
 </div>
 
 <script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-/* ===== 설정: Supabase 프로젝트 정보로 바꿔 주세요 ===== */
+/* ===== 설정: Supabase 프로젝트 정보 ===== */
 const SUPABASE_URL = 'https://bzwnqqwsxwdsbmiwrccc.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_ZL8AA4DiTwRptTHSPxZI0Q_BfDGZzlo';
-/* ================================================= */
+/* ======================================= */
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const BUCKET = 'study-photos';
 
-let me = null;          // 로그인한 사용자
-let books = [];         // 불러온 책 목록
-let editingId = null;   // 수정 중인 책 id (새 책이면 null)
-let curCover = '';      // 표지 주소
-let reader = null;      // 바코드 리더
-let scanning = false;
+const S = [['l','흘려듣기'],['f','집중듣기'],['e','영어책읽기'],['k','한글책읽기'],['m','수학']];
+const ENG = ['l','f','e'], OTH = ['k','m'];
+const DOW = ['일','월','화','수','목','금','토'];
+const CATS = { kbook:'한글책', ebook:'영어책', videos:'영상' };
+const BOOK_SUBJ = { k:'kbook', e:'ebook' };     // 과목 → 책 목록
 
-/* ---------- ISBN ---------- */
-const c13 = d => { let s = 0; for (let i = 0; i < 12; i++) s += +d[i] * (i % 2 ? 3 : 1); return String((10 - s % 10) % 10); };
-const ok13 = c => /^97[89]\d{10}$/.test(c) && c13(c) === c[12];
-function extractIsbn(raw) {
-  const d = String(raw || '').replace(/[^0-9]/g, '');
-  for (let i = 0; i + 13 <= d.length; i++) { const c = d.slice(i, i + 13); if (ok13(c)) return c; }
-  return null;
+let me = null;
+let days = {};                                   // 'YYYY-MM-DD' → 기록
+let items = { kbook:{}, ebook:{}, videos:{} };   // 목록
+let plan = { l:60, f:40, e:60, k:60, m:60 };
+let view = 'home', cur = new Date(), wk = monday(new Date()), yr = new Date().getFullYear();
+let loaded = false;
+
+/* ---------- 날짜·숫자 ---------- */
+const pad = n => String(n).padStart(2,'0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const addD = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+function monday(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return addD(x, -((x.getDay()+6)%7)); }
+const md = d => `${d.getMonth()+1}.${d.getDate()}`;
+const num = v => { v = Number(v); return Number.isFinite(v) && v > 0 ? Math.round(v) : 0; };
+const rec = ds => days[ds] || {};
+const val = (ds,k) => num(rec(ds)[k]);
+const sumK = (ds,ks) => ks.reduce((a,k) => a + val(ds,k), 0);
+const fmtHM = t => { t = Math.round(t); if (!t) return '-'; const h = Math.floor(t/60), m = t%60; return h ? `${h}h ${m?m:'00'}m` : `${m}m`; };
+const pct = (a,b) => b ? Math.round(a/b*100) : 0;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const isHex32 = s => /^[0-9a-f]{32}$/.test(String(s||''));
+
+/* ---------- 로그인 ---------- */
+sb.auth.onAuthStateChange((_e, session) => { me = session?.user || null; show(); });
+(async () => { const { data } = await sb.auth.getSession(); me = data.session?.user || null; show(); })();
+$('gbtn').onclick = () => sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.href.split('#')[0] } });
+$('out').onclick = () => sb.auth.signOut();
+
+async function show(){
+  $('login').classList.toggle('hidden', !!me);
+  $('nav').hidden = !me; $('app').hidden = !me; $('out').hidden = !me;
+  $('who').textContent = me ? me.email : '';
+  if (me && !loaded) await loadAll();
+  if (me) setView(view);
 }
 
-/* ---------- 책 정보 찾기 (구글 북스 → 오픈 라이브러리) ---------- */
-async function lookup(isbn) {
+/* ---------- 데이터 불러오기·저장 ---------- */
+async function loadAll(){
+  const [d, i, p] = await Promise.all([
+    sb.from('days').select('*'),
+    sb.from('items').select('*'),
+    sb.from('settings').select('*').eq('key','plan').maybeSingle(),
+  ]);
+  if (d.error || i.error) { alert('기록을 불러오지 못했어요: ' + (d.error?.message || i.error?.message)); return; }
+  days = {}; for (const r of d.data || []) days[r.date] = r.data || {};
+  items = { kbook:{}, ebook:{}, videos:{} };
+  for (const r of i.data || []) (items[r.category] ||= {})[r.id] = { id:r.id, ...(r.data||{}) };
+  if (p.data?.data) plan = { ...plan, ...p.data.data };
+  loaded = true;
+}
+
+async function saveDay(ds, patch){
+  const merged = { ...rec(ds), ...patch };
+  days[ds] = merged;
+  const { error } = await sb.from('days').upsert({ date: ds, data: merged, updated_at: new Date().toISOString() });
+  if (error) { alert('저장하지 못했어요: ' + error.message); return false; }
+  return true;
+}
+async function saveItem(cat, item){
+  items[cat] ||= {}; items[cat][item.id] = item;
+  const { id, ...data } = item;
+  const { error } = await sb.from('items').upsert({ category: cat, id, data, updated_at: new Date().toISOString() });
+  if (error) { alert('저장하지 못했어요: ' + error.message); return false; }
+  return true;
+}
+async function removeItem(cat, id){
+  delete items[cat][id];
+  const { error } = await sb.from('items').delete().eq('category', cat).eq('id', id);
+  if (error) { alert('지우지 못했어요: ' + error.message); return false; }
+  return true;
+}
+async function savePlan(){
+  const { error } = await sb.from('settings').upsert({ key:'plan', data: plan, updated_at: new Date().toISOString() });
+  if (error) { alert('계획을 저장하지 못했어요: ' + error.message); return false; }
+  return true;
+}
+
+/* ---------- 사진 ---------- */
+const photoCache = new Map();
+async function photoUrl(path){
+  if (!path) return '';
+  if (/^https?:\/\//.test(path)) return path;
+  if (!photoCache.has(path)) {
+    photoCache.set(path, sb.storage.from(BUCKET).createSignedUrl(path, 3600).then(r => r.data?.signedUrl || ''));
+  }
+  return photoCache.get(path);
+}
+async function shrink(file){
+  return new Promise(res => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const M = 1400, sc = Math.min(1, M / Math.max(im.width, im.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.width*sc); c.height = Math.round(im.height*sc);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u);
+      c.toBlob(b => res(b || file), 'image/jpeg', .85);
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); res(file); };
+    im.src = u;
+  });
+}
+async function uploadPhoto(file){
+  const blob = await shrink(file);
+  const path = `${me.id}/${Date.now()}-${uid()}.jpg`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) throw error;
+  return path;
+}
+
+/* ---------- 바코드 (ISBN) ---------- */
+const c13 = d => { let s = 0; for (let i = 0; i < 12; i++) s += +d[i] * (i % 2 ? 3 : 1); return String((10 - s % 10) % 10); };
+const ok13 = c => /^97[89]\d{10}$/.test(c) && c13(c) === c[12];
+function extractIsbn(raw){
+  const d = String(raw || '').replace(/[^0-9]/g, '');
+  for (let i = 0; i + 13 <= d.length; i++) { const c = d.slice(i, i+13); if (ok13(c)) return c; }
+  return null;
+}
+async function lookupBook(isbn){
   try {
     const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn).then(x => x.json());
     const v = r?.items?.[0]?.volumeInfo;
-    if (v?.title) return {
-      title: v.title + (v.subtitle ? ' : ' + v.subtitle : ''),
-      author: (v.authors || []).join(', '),
-      publisher: v.publisher || '',
-      cover: (v.imageLinks?.thumbnail || '').replace('http:', 'https:')
-    };
+    if (v?.title) return { title: v.title + (v.subtitle ? ' : ' + v.subtitle : ''), author: (v.authors||[]).join(', '), pages: v.pageCount || 0, cover: (v.imageLinks?.thumbnail || '').replace('http:','https:') };
   } catch (e) {}
   try {
     const o = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`).then(x => x.json());
     const ov = o['ISBN:' + isbn];
-    if (ov?.title) return {
-      title: ov.title,
-      author: (ov.authors || []).map(a => a.name).join(', '),
-      publisher: (ov.publishers || []).map(p => p.name).join(', '),
-      cover: ov.cover?.large || `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg`
-    };
+    if (ov?.title) return { title: ov.title, author: (ov.authors||[]).map(a => a.name).join(', '), pages: ov.number_of_pages || 0, cover: ov.cover?.large || `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg` };
   } catch (e) {}
   return {};
 }
-
-/* ---------- 로그인 ---------- */
-sb.auth.onAuthStateChange((_event, session) => { me = session?.user || null; show(); });
-(async () => { const { data } = await sb.auth.getSession(); me = data.session?.user || null; show(); })();
-
-$('gbtn').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href.split('#')[0] } });
-$('out').onclick = () => sb.auth.signOut();
-
-function show() {
-  $('login').hidden = !!me;
-  $('app').hidden = !me;
-  $('out').hidden = !me;
-  $('who').textContent = me ? me.email : '';
-  if (me) loadBooks();
+let zxP = null;
+function loadZX(){
+  if (window.ZXing) return Promise.resolve(window.ZXing);
+  if (!zxP) zxP = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js';
+    s.onload = () => window.ZXing ? res(window.ZXing) : rej(new Error('zx'));
+    s.onerror = () => { zxP = null; rej(new Error('zx')); };
+    document.head.append(s);
+  });
+  return zxP;
 }
+async function readIsbnFromFile(file){
+  const Z = await loadZX();
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]);
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  const reader = new Z.BrowserMultiFormatReader(hints);
+  const url = URL.createObjectURL(file);
+  try { const r = await reader.decodeFromImageUrl(url); return extractIsbn(r.getText()); }
+  catch (e) { return null; }
+  finally { URL.revokeObjectURL(url); }
+}
+let liveReader = null;
+async function startLive(onIsbn){
+  const Z = await loadZX();
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]);
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  liveReader = new Z.BrowserMultiFormatReader(hints);
+  await liveReader.decodeFromConstraints({ video: { facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 }, advanced:[{ focusMode:'continuous' }] } }, $('liveVid'), (result) => {
+    if (!result) return;
+    const c = extractIsbn(result.getText());
+    if (c) { stopLive(); onIsbn(c); }
+  });
+}
+function stopLive(){ try { liveReader?.reset(); } catch(e){} liveReader = null; }
 
-/* ---------- 목록 ---------- */
-async function loadBooks() {
-  $('listMsg').textContent = '불러오는 중…';
-  const { data, error } = await sb.from('books').select('*').order('created_at', { ascending: false });
-  if (error) { $('listMsg').textContent = '불러오지 못했어요: ' + error.message; books = []; $('list').innerHTML = ''; return; }
-  books = data || [];
-  $('listMsg').textContent = books.length ? '' : '아직 기록한 책이 없어요. 바코드 스캔이나 ISBN으로 추가해 보세요.';
+/* ---------- 모달 ---------- */
+function openModal(html){ $('mbox').innerHTML = html; $('modal').hidden = false; }
+function closeModal(){ stopLive(); $('modal').hidden = true; $('mbox').innerHTML = ''; }
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+
+/* ---------- 화면 전환 ---------- */
+function setView(v){
+  view = v;
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.v === v);
+  for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'v-' + v;
   render();
 }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setView(b.dataset.v));
 
-function render() {
-  const q = $('q').value.trim().toLowerCase();
-  const list = books.filter(b => !q || [b.title, b.author, b.stage, b.series, b.publisher, b.isbn].join(' ').toLowerCase().includes(q));
-  $('list').innerHTML = list.map(b => `
-    <div class="card" data-id="${esc(b.id)}">
-      <div class="cov">${b.cover_url ? `<img src="${esc(b.cover_url)}" alt="${esc(b.title)} 표지" loading="lazy">` : '표지 없음'}</div>
-      <div class="body">
-        <b>${b.stage ? '[' + esc(b.stage) + '] ' : ''}${esc(b.title)}</b>
-        ${b.series ? `<span class="mini">${esc(b.series)}</span>` : ''}
-        <span class="mini">${esc(b.author)}${b.publisher ? ' · ' + esc(b.publisher) : ''}</span>
-        <span>${b.loaned ? '<span class="tag done">대출완료</span>' : ''} ${b.score ? '<span class="tag">★ ' + b.score + '점</span>' : ''}</span>
-      </div>
-    </div>`).join('');
+function render(){
+  if (!me || !loaded) return;
+  ({ home: renderHome, day: renderDay, week: renderWeek, month: renderMonth, plan: renderPlan,
+     kbook: () => renderItems('kbook'), ebook: () => renderItems('ebook'), videos: () => renderItems('videos'),
+     settings: renderSettings }[view] || renderHome)();
 }
-$('q').addEventListener('input', render);
-$('list').addEventListener('click', e => {
-  const card = e.target.closest('[data-id]'); if (!card) return;
-  openForm(books.find(b => b.id === card.dataset.id));
+
+/* ---------- 홈 ---------- */
+function renderHome(){
+  const t = today(), ds = iso(t);
+  let tp = 0, td = 0; for (const [k] of S) { tp += num(plan[k]); td += val(ds,k); }
+  let wkSum = 0; for (let i = 0; i < 7; i++) wkSum += sumK(iso(addD(monday(t), i)), [...ENG, ...OTH]);
+  $('v-home').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">${md(t)} (${DOW[t.getDay()]}) 오늘</h2>
+      <div class="row" style="gap:20px"><div>오늘 학습 <b>${fmtHM(td)}</b></div><div>하루 계획 <b>${fmtHM(tp)}</b></div><div>달성률 <b style="color:var(--pink)">${pct(td,tp)}%</b></div></div></div>
+    <div class="card"><h3 style="margin:0 0 6px;font-size:16px">과목별 오늘</h3>
+      ${S.map(([k,n]) => { const v = val(ds,k), r = pct(v, num(plan[k])); return `<div class="subj" style="grid-template-columns:7em minmax(0,1fr) 3.5em"><span>${n}</span><div class="meter"><i class="${r>=100?'done':''}" style="width:${Math.min(r,100)}%"></i><span>${fmtHM(v)}</span></div><span class="mini">${r}%</span></div>`; }).join('')}
+    </div>
+    <div class="card"><div class="mini">이번 주 누적 <b style="color:var(--ink)">${fmtHM(wkSum)}</b></div></div>`;
+}
+
+/* ---------- 일일기록 ---------- */
+function renderDay(){
+  const ds = iso(cur), t = cur;
+  const box = $('v-day');
+  box.innerHTML = `
+    <div class="dayNav"><button class="sm" data-dn="-1">◀</button><h2>${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 (${DOW[t.getDay()]})</h2><button class="sm" data-dn="1">▶</button><button class="sm" data-dn="0">오늘</button></div>
+    ${S.map(([k,n]) => `
+      <article class="card" data-k="${k}">
+        <div class="subj" style="grid-template-columns:7em minmax(0,1fr) auto">
+          <b>${n}</b><span class="mini">계획 ${fmtHM(num(plan[k]))}</span>
+          <div class="row" style="justify-content:flex-end"><input type="number" min="0" max="23" data-h="${k}" value="${Math.floor(val(ds,k)/60) || ''}" aria-label="${n} 시간"><span class="mini">시간</span><input type="number" min="0" max="59" data-m="${k}" value="${val(ds,k)%60 || ''}" aria-label="${n} 분"><span class="mini">분</span></div>
+        </div>
+        <textarea data-note="${k}" placeholder="${n} 메모 (읽은 책, 잘한 점, 어려웠던 점 등)">${esc((rec(ds).n||{})[k] || '')}</textarea>
+        ${BOOK_SUBJ[k] ? `<div class="row" style="margin-top:8px"><button class="sm" data-bookadd="${k}">책 추가</button><span class="mini">책을 골라 이 날 기록에 넣어요</span></div>
+          <div class="refs" id="refs-${k}">${bookRefs(ds,k)}</div>` : ''}
+        <div class="row" style="margin-top:8px">
+          <div class="photos" id="ph-${k}">${photoSlots(ds,k)}</div>
+        </div>
+      </article>`).join('')}
+    <p class="msg" id="dayMsg"></p>`;
+  hydratePhotos(ds);
+}
+function bookRefs(ds,k){
+  const refs = ((rec(ds).g || {})[k]) || [];
+  if (!refs.length) return '';
+  return refs.map(ref => {
+    const [cat,id] = ref.split(':'); const it = items[cat]?.[id];
+    if (!it) return `<div class="ref mini">삭제된 항목</div>`;
+    return `<div class="ref"><img data-cov="${esc(it.cover||'')}" alt="" src="" hidden><div class="grow"><b>${esc(it.title||'')}</b> <span class="mini">${esc(it.stage||'')}</span></div><button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button></div>`;
+  }).join('');
+}
+function photoSlots(ds,k){
+  const pics = ((rec(ds).p || {})[k]) || [];
+  return pics.map(p => `<div class="ph" data-photo="${esc(p)}" data-k="${k}"><img alt="첨부 사진" data-src="${esc(p)}"><button data-pdel="${esc(p)}" data-k="${k}">삭제</button></div>`).join('') +
+    `<label class="addbtn">사진<br>추가<input type="file" accept="image/*" multiple data-padd="${k}"></label>`;
+}
+async function hydratePhotos(ds){
+  for (const img of document.querySelectorAll('#v-day img[data-src]')) img.src = await photoUrl(img.dataset.src);
+  for (const img of document.querySelectorAll('#v-day img[data-cov]')) {
+    const u = await photoUrl(img.dataset.cov); if (u) { img.src = u; img.hidden = false; }
+  }
+}
+
+async function patchDay(ds, fn){
+  const r = rec(ds), next = fn(structuredClone(r));
+  return saveDay(ds, next);
+}
+$('v-day').addEventListener('change', async e => {
+  const ds = iso(cur), t = e.target;
+  if (t.dataset.h || t.dataset.m) {
+    const k = t.dataset.h || t.dataset.m;
+    const h = num($(`v-day`).querySelector(`[data-h="${k}"]`).value), m = num($(`v-day`).querySelector(`[data-m="${k}"]`).value);
+    await saveDay(ds, { [k]: h*60 + m }); renderDay();
+  } else if (t.dataset.note) {
+    const k = t.dataset.note;
+    await patchDay(ds, r => { r.n = { ...(r.n||{}), [k]: t.value.slice(0,2000) }; return r; });
+  } else if (t.dataset.padd !== undefined && t.files) {
+    const k = t.dataset.padd, files = [...t.files]; t.value = '';
+    for (const f of files) {
+      try { const path = await uploadPhoto(f);
+        await patchDay(ds, r => { r.p = { ...(r.p||{}), [k]: [...(((r.p||{})[k])||[]), path] }; return r; });
+      } catch (err) { $('dayMsg').textContent = '사진을 올리지 못했어요: ' + err.message; }
+    }
+    renderDay();
+  }
+});
+$('v-day').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const ds = iso(cur);
+  if (b.dataset.dn !== undefined) { const n = Number(b.dataset.dn); cur = n ? addD(cur, n) : today(); renderDay(); return; }
+  if (b.dataset.pdel) {
+    const k = b.dataset.k, p = b.dataset.pdel;
+    await patchDay(ds, r => { r.p = { ...(r.p||{}), [k]: (((r.p||{})[k])||[]).filter(x => x !== p) }; return r; });
+    try { await sb.storage.from(BUCKET).remove([p]); } catch (err) {}
+    renderDay(); return;
+  }
+  if (b.dataset.bookadd) return openBookPicker(ds, b.dataset.bookadd);
+  if (b.dataset.refdel) {
+    const k = b.dataset.k, ref = b.dataset.refdel;
+    await patchDay(ds, r => { r.g = { ...(r.g||{}), [k]: (((r.g||{})[k])||[]).filter(x => x !== ref) }; return r; });
+    renderDay();
+  }
 });
 
-/* ---------- 추가·수정 폼 ---------- */
-function setCover(url) {
-  curCover = url || '';
-  $('fCov').innerHTML = curCover ? `<img src="${esc(curCover)}" alt="표지">` : '<span class="mini">표지 없음</span>';
-}
-
-function openForm(item, isbn) {
-  editingId = item ? item.id : null;
-  $('fT').textContent = item ? '책 수정' : '책 추가';
-  $('fIsbn').value = item?.isbn || isbn || '';
-  $('fTitle').value = item?.title || '';
-  $('fAuthor').value = item?.author || '';
-  $('fPublisher').value = item?.publisher || '';
-  $('fStage').value = item?.stage || '';
-  $('fSeries').value = item?.series || '';
-  $('fScore').value = String(item?.score || 0);
-  $('fLoan').checked = !!item?.loaned;
-  $('fMemo').value = item?.memo || '';
-  setCover(item?.cover_url || '');
-  $('fMsg').textContent = '';
-  $('fDel').hidden = !item;
-  $('form').hidden = false;
-
-  if (!item && isbn) {
-    $('fMsg').textContent = '책 정보를 찾는 중…';
-    lookup(isbn).then(info => {
-      if (!info.title) { $('fMsg').textContent = '자동으로 찾지 못했어요. 직접 입력해 주세요.'; return; }
-      if (!$('fTitle').value) $('fTitle').value = info.title;
-      if (!$('fAuthor').value) $('fAuthor').value = info.author || '';
-      if (!$('fPublisher').value) $('fPublisher').value = info.publisher || '';
-      setCover(info.cover);
-      $('fMsg').textContent = '찾은 정보를 채웠어요. 확인하고 저장해 주세요.';
-    });
-  }
-}
-function closeForm() { $('form').hidden = true; editingId = null; }
-$('fX').onclick = closeForm;
-$('form').addEventListener('click', e => { if (e.target.id === 'form') closeForm(); });
-
-$('fSave').onclick = async () => {
-  const row = {
-    isbn: $('fIsbn').value || null,
-    title: $('fTitle').value.trim(),
-    author: $('fAuthor').value.trim(),
-    publisher: $('fPublisher').value.trim(),
-    cover_url: curCover,
-    stage: $('fStage').value.trim(),
-    series: $('fSeries').value.trim(),
-    score: Number($('fScore').value) || 0,
-    loaned: $('fLoan').checked,
-    memo: $('fMemo').value.trim().slice(0, 1000),
-    updated_at: new Date().toISOString()
+/* 책 고르기 / 바코드로 추가 (일일기록에 넣기) */
+function openBookPicker(ds, k){
+  const cat = BOOK_SUBJ[k];
+  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}));
+  openModal(`
+    <div class="row"><h3 class="grow">${CATS[cat]} 고르기</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="row"><button class="primary" id="bpBarcode">바코드로 추가</button><span class="mini">새 책이면 목록에 먼저 저장해요</span></div>
+    <input id="bpQ" placeholder="제목·단계 검색">
+    <div class="pick" id="bpList">${list.map(x => `<button data-pick="${esc(x.id)}">[${esc(x.stage||'-')}] ${esc(x.title||'')}</button>`).join('') || '<p class="mini">목록이 비어 있어요.</p>'}</div>`);
+  $('mClose').onclick = closeModal;
+  $('bpQ').oninput = () => { const q = $('bpQ').value.trim().toLowerCase(); for (const b of $('bpList').querySelectorAll('[data-pick]')) b.hidden = !!q && !b.textContent.toLowerCase().includes(q); };
+  $('bpList').onclick = async e => {
+    const b = e.target.closest('[data-pick]'); if (!b) return;
+    await addRefToDay(ds, k, cat + ':' + b.dataset.pick); closeModal(); renderDay();
   };
-  if (!row.title) { $('fMsg').textContent = '제목을 입력해 주세요.'; return; }
-  $('fMsg').textContent = '저장 중…';
-  const res = editingId
-    ? await sb.from('books').update(row).eq('id', editingId)
-    : await sb.from('books').insert({ ...row, user_id: me.id });
-  if (res.error) { $('fMsg').textContent = '저장하지 못했어요: ' + res.error.message; return; }
-  closeForm();
-  loadBooks();
-};
-
-$('fDel').onclick = async () => {
-  if (!editingId) return;
-  const res = await sb.from('books').delete().eq('id', editingId);
-  if (res.error) { $('fMsg').textContent = '삭제하지 못했어요: ' + res.error.message; return; }
-  closeForm();
-  loadBooks();
-};
-
-/* ---------- ISBN 직접 입력 ---------- */
-async function addByIsbn(raw) {
-  const isbn = extractIsbn(raw);
-  if (!isbn) { $('listMsg').textContent = '올바른 ISBN이 아니에요. 978·979로 시작하는 13자리를 확인해 주세요.'; return; }
-  const dup = books.find(b => b.isbn === isbn);
-  if (dup) { $('listMsg').textContent = `이미 기록된 책이에요: ${dup.title}`; openForm(dup); return; }
-  $('listMsg').textContent = '';
-  openForm(null, isbn);
+  $('bpBarcode').onclick = () => openBarcodeAdd(cat, (id) => addRefToDay(ds, k, cat + ':' + id).then(() => { closeModal(); renderDay(); }));
 }
-$('isbnAdd').onclick = () => { addByIsbn($('isbnIn').value); $('isbnIn').value = ''; };
-$('isbnIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('isbnAdd').click(); });
+async function addRefToDay(ds, k, ref){
+  await patchDay(ds, r => { const cur = (r.g||{})[k] || []; if (!cur.includes(ref)) r.g = { ...(r.g||{}), [k]: [...cur, ref] }; return r; });
+}
 
-/* ---------- 바코드 카메라 스캔 ---------- */
-$('scan').onclick = startScan;
-$('scanX').onclick = stopScan;
+/* 바코드 추가 화면 (책 목록 항목 생성) */
+function openBarcodeAdd(cat, done){
+  openModal(`
+    <div class="row"><h3 class="grow">${CATS[cat]} 바코드로 추가</h3><button class="sm" id="mClose">닫기</button></div>
+    <div id="bcStep1" class="row">
+      <label class="fileLbl primary" style="color:#fff">바코드 사진 찍기<input type="file" accept="image/*" capture="environment" id="bcCam"></label>
+      <label class="fileLbl">앨범에서 고르기<input type="file" accept="image/*" id="bcPick"></label>
+      <button id="bcLive">카메라로 바로 찍기</button>
+    </div>
+    <div id="bcLiveBox" class="hidden"><video id="liveVid" playsinline muted></video><button id="bcLiveStop">그만두기</button></div>
+    <div class="row"><input id="bcIsbn" inputmode="numeric" placeholder="ISBN 직접 입력 (13자리)" maxlength="20"><button id="bcIsbnOk">확인</button></div>
+    <p class="msg" id="bcMsg"></p>
+    <div id="bcForm" class="hidden">
+      <p class="mini" id="bcIsbnShow"></p>
+      <label>단계<input id="fStage" maxlength="30" placeholder="예: J3, JK5"></label>
+      <label>제목<input id="fTitle" maxlength="200"></label>
+      <label>글쓴이<input id="fAuthor" maxlength="200"></label>
+      <label>쪽수<input id="fPages" type="number" min="0" inputmode="numeric"></label>
+      <label>시리즈 표시<input id="fSeries" maxlength="160" placeholder="예: (Nate the Great #02)"></label>
+      <label>표지 사진 (선택)<input id="fCover" type="file" accept="image/*" capture="environment"></label>
+      <label>메모<textarea id="fMemo" maxlength="1000"></textarea></label>
+      <div class="row"><button class="primary" id="fSave">저장</button></div>
+    </div>`);
+  $('mClose').onclick = closeModal;
+  let isbn = '', coverFile = null, coverUrl = '';
 
-async function startScan() {
-  if (scanning) return;
-  if (!window.ZXing) { $('listMsg').textContent = '바코드 인식 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'; return; }
-  scanning = true;
-  $('scanBox').hidden = false;
-  $('scanMsg').textContent = '카메라를 준비하는 중이에요… 바코드를 가운데에 맞춰 주세요.';
-  try {
-    const hints = new Map();
-    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]);
-    hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-    reader = new ZXing.BrowserMultiFormatReader(hints);
-    await reader.decodeFromConstraints(
-      { video: { facingMode: { ideal: 'environment' } } },
-      $('vid'),
-      (result) => {
-        if (!result) return;
-        const isbn = extractIsbn(result.getText());
-        if (!isbn) return;
-        stopScan();
-        addByIsbn(isbn);
-      }
-    );
-    $('scanMsg').textContent = '바코드를 가운데 사각형에 맞춰 주세요.';
-  } catch (err) {
-    scanning = false;
-    $('scanMsg').textContent = cameraMessage(err);
+  const showForm = async (c) => {
+    isbn = c; $('bcForm').classList.remove('hidden');
+    $('bcIsbnShow').textContent = 'ISBN ' + c.slice(0,3) + '-' + c.slice(3) + ' · 정보 찾는 중…';
+    const info = await lookupBook(c);
+    $('fTitle').value = info.title || ''; $('fAuthor').value = info.author || ''; $('fPages').value = info.pages || '';
+    coverUrl = info.cover || '';
+    $('bcIsbnShow').textContent = info.title ? 'ISBN ' + c + ' · 정보를 채웠어요. 확인하고 저장해 주세요.' : 'ISBN ' + c + ' · 정보를 찾지 못했어요. 직접 입력해 주세요.';
+  };
+  const onFile = async (f) => {
+    $('bcMsg').textContent = '바코드를 읽는 중이에요…';
+    const c = await readIsbnFromFile(f);
+    if (c) { $('bcMsg').textContent = ''; showForm(c); }
+    else $('bcMsg').textContent = '사진에서 바코드를 찾지 못했어요. 더 가까이, 밝게 다시 찍거나 ISBN을 직접 입력해 주세요.';
+  };
+  $('bcCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
+  $('bcPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
+  $('bcLive').onclick = async () => {
+    $('bcLiveBox').classList.remove('hidden');
+    try { await startLive(c => { $('bcLiveBox').classList.add('hidden'); showForm(c); }); }
+    catch (err) { $('bcMsg').textContent = '카메라를 열지 못했어요. 사진 찍기나 ISBN 직접 입력을 써 주세요.'; }
+  };
+  $('bcLiveStop').onclick = () => { stopLive(); $('bcLiveBox').classList.add('hidden'); };
+  $('bcIsbnOk').onclick = () => { const c = extractIsbn($('bcIsbn').value); if (!c) { $('bcMsg').textContent = '올바른 ISBN이 아니에요. 978·979로 시작하는 13자리를 확인해 주세요.'; return; } showForm(c); };
+  $('fCover').onchange = e => { coverFile = e.target.files[0] || null; };
+  $('fSave').onclick = async () => {
+    const title = $('fTitle').value.trim();
+    if (!title) { $('bcIsbnShow').textContent = '제목을 입력해 주세요.'; return; }
+    let cover = coverUrl;
+    try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { alert('표지 사진을 올리지 못했어요: ' + err.message); return; }
+    const id = uid();
+    const item = { id, isbn, stage: $('fStage').value.trim(), title, author: $('fAuthor').value.trim(), pages: num($('fPages').value), series: $('fSeries').value.trim(), memo: $('fMemo').value.trim().slice(0,1000), cover, score: 0, created: Date.now() };
+    if (await saveItem(cat, item)) done(id);
+  };
+}
+
+/* ---------- 주간 ---------- */
+function renderWeek(){
+  const days7 = [...Array(7)].map((_,i) => addD(wk, i)), dss = days7.map(iso), tds = iso(today());
+  let div = 7; const t = today();
+  if (t < days7[0]) div = 0; else if (t <= days7[6]) div = Math.round((t - days7[0]) / 864e5) + 1;
+  const rows = [...S.slice(0,3).map(([k,n]) => [n,[k],0]), ['영어 합계', ENG, 1], ...S.slice(3).map(([k,n]) => [n,[k],0]), ['영어 外 합계', OTH, 1], ['합계', [...ENG,...OTH], 1]];
+  let h = `<thead><tr><th>${md(days7[0])} ~ ${md(days7[6])}</th>${days7.map((d,i) => `<th style="${dss[i]===tds?'color:var(--pink)':''}"><button class="sm" data-go="${dss[i]}">${md(d)}<br>${DOW[d.getDay()]}</button></th>`).join('')}<th>주간 합계</th><th>일평균</th><th>계획</th><th>달성률</th></tr></thead><tbody>`;
+  for (const [n, ks, tot] of rows) {
+    const vals = dss.map(ds => sumK(ds, ks)), sum = vals.reduce((a,b) => a+b, 0), pl = ks.reduce((a,k) => a + num(plan[k]), 0) * 7;
+    h += `<tr class="${tot?'tot':''}"><td>${n}</td>${vals.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td>${fmtHM(sum)}</td><td>${div ? fmtHM(Math.floor(sum/div)) : '-'}</td><td>${fmtHM(pl)}</td><td>${pct(sum,pl)}%</td></tr>`;
+  }
+  $('v-week').innerHTML = `
+    <div class="dayNav"><button class="sm" data-wn="-7">◀</button><h2>${md(days7[0])} ~ ${md(days7[6])}</h2><button class="sm" data-wn="7">▶</button><button class="sm" data-wn="this">이번 주</button></div>
+    <div class="tbl"><table>${h}</tbody></table></div>
+    <p class="mini">날짜를 누르면 그날의 일일기록으로 이동해요. 일평균은 지난주까지는 7일로, 이번 주는 오늘까지 지난 날수로 나눠요.</p>`;
+}
+$('v-week').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wn) { wk = b.dataset.wn === 'this' ? monday(new Date()) : addD(wk, Number(b.dataset.wn)); renderWeek(); }
+  else if (b.dataset.go) { cur = parse(b.dataset.go); setView('day'); }
+});
+
+/* ---------- 월별 ---------- */
+function renderMonth(){
+  const avg = (m, ks) => {
+    const key = `${yr}-${pad(m)}`, n = new Date(yr, m, 0).getDate();
+    let s = 0; for (const ds in days) if (ds.startsWith(key)) for (const k of ks) s += num(days[ds][k]);
+    return Math.round(s / n);
+  };
+  const rows = [...S.slice(0,3).map(([k,n]) => [n,[k],0]), ['영어 소계', ENG, 1], ...S.slice(3).map(([k,n]) => [n,[k],0]), ['총시간', [...ENG,...OTH], 1]];
+  let h = `<thead><tr><th>구분</th>${[...Array(12)].map((_,i) => `<th>${i+1}월</th>`).join('')}</tr></thead><tbody>`;
+  for (const [n, ks, tot] of rows) h += `<tr class="${tot?'tot':''}"><td>${n}</td>${[...Array(12)].map((_,i) => `<td>${fmtHM(avg(i+1,ks))}</td>`).join('')}</tr>`;
+  $('v-month').innerHTML = `
+    <div class="dayNav"><button class="sm" data-yn="-1">◀</button><h2>${yr}년 월별 일평균</h2><button class="sm" data-yn="1">▶</button></div>
+    <div class="tbl"><table>${h}</tbody></table></div>
+    <p class="mini">월별 일평균 = 그 달 기록 합계 ÷ 그 달 날수.</p>`;
+}
+$('v-month').addEventListener('click', e => { const b = e.target.closest('[data-yn]'); if (b) { yr += Number(b.dataset.yn); renderMonth(); } });
+
+/* ---------- 계획 ---------- */
+function renderPlan(){
+  $('v-plan').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">하루 계획</h2>
+      ${S.map(([k,n]) => `<div class="subj" style="grid-template-columns:7em minmax(0,1fr) auto"><span>${n}</span><span class="mini">주간 ${fmtHM(num(plan[k])*7)}</span><div class="row"><input type="number" min="0" max="23" data-ph="${k}" value="${Math.floor(num(plan[k])/60) || ''}"><span class="mini">시간</span><input type="number" min="0" max="59" data-pm="${k}" value="${num(plan[k])%60 || ''}"><span class="mini">분</span></div></div>`).join('')}
+      <div class="row" style="margin-top:12px"><button class="primary" id="pSave">계획 저장</button><span class="mini" id="pMsg"></span></div>
+    </div>`;
+}
+$('v-plan').addEventListener('click', async e => {
+  if (e.target.id !== 'pSave') return;
+  for (const [k] of S) plan[k] = num($('v-plan').querySelector(`[data-ph="${k}"]`).value) * 60 + num($('v-plan').querySelector(`[data-pm="${k}"]`).value);
+  if (await savePlan()) $('pMsg').textContent = '계획을 저장했어요 ✓';
+});
+
+/* ---------- 책·영상 목록 ---------- */
+function renderItems(cat){
+  const box = $('v-' + (cat === 'videos' ? 'videos' : cat));
+  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}) || (a.created||0) - (b.created||0));
+  box.innerHTML = `
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
+      ${cat !== 'videos' ? '<button class="primary" data-iadd="1">바코드로 추가</button>' : ''}
+      <button data-iadd="manual">직접 추가</button></div>
+    <div class="grid">${list.map(x => `
+      <div class="bk">
+        <div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>
+        <div class="bd">
+          <span class="tag">${esc(x.stage||'-')}</span>
+          <b>${esc(x.title||'')}</b>
+          ${x.series ? `<span class="mini">${esc(x.series)}</span>` : ''}
+          ${x.author ? `<span class="mini">${esc(x.author)}${x.pages ? ' · ' + x.pages + '쪽' : ''}</span>` : ''}
+          ${x.memo ? `<span class="mini" style="white-space:pre-wrap">${esc(x.memo)}</span>` : ''}
+          <div class="stars">${[1,2,3,4,5].map(n => `<button class="${n===x.score?'on':''}" data-score="${n}" data-cat="${cat}" data-id="${esc(x.id)}">${n}</button>`).join('')}</div>
+          <div class="row"><button class="sm" data-edit="${esc(x.id)}" data-cat="${cat}">수정</button><button class="sm" data-del="${esc(x.id)}" data-cat="${cat}">삭제</button></div>
+        </div>
+      </div>`).join('') || '<p class="mini">아직 추가한 항목이 없어요.</p>'}</div>`;
+  hydrateCovers(box);
+}
+async function hydrateCovers(box){
+  for (const el of box.querySelectorAll('[data-cov]')) {
+    const u = await photoUrl(el.dataset.cov);
+    if (u) el.innerHTML = `<img src="${esc(u)}" alt="표지">`;
   }
 }
+['kbook','ebook','videos'].forEach(cat => {
+  $('v-' + cat).addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.iadd === '1') return openBarcodeAdd(cat, () => { closeModal(); renderItems(cat); });
+    if (b.dataset.iadd === 'manual') return openItemForm(cat, null);
+    if (b.dataset.score) {
+      const it = items[cat][b.dataset.id]; if (!it) return;
+      const v = Number(b.dataset.score) === it.score ? 0 : Number(b.dataset.score);
+      await saveItem(cat, { ...it, score: v }); renderItems(cat); return;
+    }
+    if (b.dataset.edit) return openItemForm(cat, items[cat][b.dataset.edit]);
+    if (b.dataset.del) {
+      if (!(await removeItemConfirmFree(cat, b.dataset.del))) return;
+      renderItems(cat);
+    }
+  });
+});
+async function removeItemConfirmFree(cat, id){ return removeItem(cat, id); }
 
-function cameraMessage(err) {
-  const name = err?.name || '';
-  if (name === 'NotAllowedError') return '카메라 권한이 막혀 있어요. 주소창 왼쪽 자물쇠 아이콘에서 카메라를 허용해 주세요.';
-  if (name === 'NotFoundError') return '사용할 수 있는 카메라를 찾지 못했어요.';
-  if (name === 'NotReadableError') return '다른 앱이 카메라를 쓰고 있어요. 다른 앱을 닫고 다시 시도해 주세요.';
-  return '카메라를 열지 못했어요. (' + (name || '알 수 없는 오류') + ')';
+function openItemForm(cat, it){
+  const x = it || {};
+  openModal(`
+    <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
+    <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
+    <label>제목<input id="fTitle" maxlength="200" value="${esc(x.title||'')}"></label>
+    ${cat !== 'videos' ? `<label>글쓴이<input id="fAuthor" maxlength="200" value="${esc(x.author||'')}"></label>
+    <label>쪽수<input id="fPages" type="number" min="0" value="${x.pages||''}"></label>` : ''}
+    <label>시리즈 표시<input id="fSeries" maxlength="160" value="${esc(x.series||'')}"></label>
+    <label>메모<textarea id="fMemo" maxlength="1000">${esc(x.memo||'')}</textarea></label>
+    <label>표지 사진 ${x.cover ? '(바꾸려면 새로 고르세요)' : ''}<input id="fCover" type="file" accept="image/*"></label>
+    <div class="row"><button class="primary" id="fSave">저장</button><span class="mini" id="fMsg"></span></div>`);
+  $('mClose').onclick = closeModal;
+  let coverFile = null;
+  $('fCover').onchange = e => { coverFile = e.target.files[0] || null; };
+  $('fSave').onclick = async () => {
+    const title = $('fTitle').value.trim();
+    if (!title) { $('fMsg').textContent = '제목을 입력해 주세요.'; return; }
+    $('fMsg').textContent = '저장 중…';
+    let cover = x.cover || '';
+    try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { $('fMsg').textContent = '표지 사진을 올리지 못했어요.'; return; }
+    const id = x.id || uid();
+    const item = { ...x, id, stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now() };
+    if (cat !== 'videos') { item.author = $('fAuthor').value.trim(); item.pages = num($('fPages').value); }
+    if (await saveItem(cat, item)) { closeModal(); renderItems(cat); }
+    else $('fMsg').textContent = '';
+  };
 }
 
-function stopScan() {
-  try { reader?.reset(); } catch (e) {}
-  reader = null;
-  scanning = false;
-  $('scanBox').hidden = true;
+/* ---------- 설정: 아티팩트 기록 가져오기 ---------- */
+function renderSettings(){
+  $('v-settings').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">기록 가져오기</h2>
+      <p class="mini" style="margin:0 0 10px">아티팩트에서 내려받은 <b>artifact-export.json</b> 파일을 고르면, 월별 기록과 책·영상 목록을 옮겨요. 사진은 옮겨지지 않고 다시 올려야 해요.</p>
+      <label class="fileLbl">파일 고르기<input type="file" accept="application/json,.json" id="impFile"></label>
+      <p class="msg" id="impMsg"></p></div>`;
 }
+$('v-settings').addEventListener('change', async e => {
+  if (e.target.id !== 'impFile') return;
+  const f = e.target.files[0]; if (!f) return;
+  $('impMsg').textContent = '가져오는 중…';
+  try {
+    const data = JSON.parse(await f.text());
+    let dayCount = 0, itemCount = 0;
+    const dayRows = [];
+    for (const mo in (data.log || {})) for (const ds in (data.log[mo].days || {})) {
+      const r = data.log[mo].days[ds] || {};
+      const clean = { ...r };
+      if (clean.p) clean.p = Object.fromEntries(Object.entries(clean.p).map(([k,v]) => [k, (v||[]).filter(x => !isHex32(x))]));
+      if (clean.r) clean.r = Object.fromEntries(Object.entries(clean.r).filter(([k]) => !isHex32(k)));
+      dayRows.push({ date: ds, data: clean, updated_at: new Date().toISOString() });
+    }
+    for (let i = 0; i < dayRows.length; i += 200) {
+      const { error } = await sb.from('days').upsert(dayRows.slice(i, i+200));
+      if (error) throw error; dayCount += Math.min(200, dayRows.length - i);
+    }
+    const itemRows = [];
+    for (const cat of ['kbook','ebook','videos']) for (const id in (data[cat] || {})) {
+      const x = data[cat][id] || {};
+      const { id: _i, cover, ...rest } = x;
+      itemRows.push({ category: cat, id, data: { ...rest, cover: isHex32(cover) ? '' : (cover || ''), score: 0 }, updated_at: new Date().toISOString() });
+    }
+    for (let i = 0; i < itemRows.length; i += 200) {
+      const { error } = await sb.from('items').upsert(itemRows.slice(i, i+200));
+      if (error) throw error; itemCount += Math.min(200, itemRows.length - i);
+    }
+    loaded = false; await loadAll();
+    $('impMsg').textContent = `기록 ${dayCount}일, 책·영상 ${itemCount}개를 옮겼어요. 사진은 다시 올려 주세요.`;
+  } catch (err) { $('impMsg').textContent = '가져오지 못했어요: ' + (err.message || err); }
+});
+
+/* ---------- 키보드 (Enter로 확인) ---------- */
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
 </script>
 </body>
 </html>
