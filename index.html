@@ -119,7 +119,6 @@ tr.tot td{background:var(--sub);font-weight:700}
 </div>
 
 <!-- 바코드 인식 라이브러리 (앱 안에 포함, 외부 CDN 없음) -->
-<script src="lib/html5-qrcode.min.js"></script>
 <script src="lib/zxing-reader.js"></script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -496,7 +495,7 @@ function openBarcodeAdd(cat, done){
   $('bcCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
   $('bcPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
 
-  // 실시간: html5-qrcode (10fps, 가로 스캔 영역, 연속 초점, 플래시)
+  // 실시간: ZXing-WASM (100ms마다 가로 스캔 띠 검사, 연속 초점, 플래시)
   $('bcLive').onclick = async () => {
     $('bcLiveBox').classList.remove('hidden');
     $('bcMsg').textContent = '카메라를 켜는 중이에요…';

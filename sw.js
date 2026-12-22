@@ -1,7 +1,7 @@
 // 공부 기록장 서비스 워커: 앱 파일과 바코드 라이브러리를 기기에 저장해 두어요.
 // 데이터(Supabase)와 외부 도서 정보 요청은 가로채지 않아요.
-const CACHE = 'study-app-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './lib/scanner.js', './lib/html5-qrcode.min.js', './lib/zxing-reader.js', './lib/zxing_reader.wasm'];
+const CACHE = 'study-app-v2';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './lib/scanner.js', './lib/zxing-reader.js', './lib/zxing_reader.wasm'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
