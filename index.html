@@ -316,8 +316,22 @@ async function lookupBook(isbn){
   try { nl = await lookupNationalLibrary(isbn); } catch (e) {}
   if (nl.title && nl.cover) return nl;
   const online = await lookupOnline(isbn);
-  if (nl.title) return { title: nl.title, author: nl.author || online.author || '', pages: online.pages || 0, cover: online.cover || '' };
-  return online;
+  const title = nl.title || online.title || '';
+  if (!title) return {};
+  // 표지: 국립중앙도서관 → Google Books 썸네일 → Open Library 표지(실제 이미지가 있을 때만)
+  let cover = nl.cover || online.cover || '';
+  if (!cover) cover = await checkCover(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`);
+  return { title, author: nl.author || online.author || '', pages: online.pages || 0, cover };
+}
+// 이미지가 실제로 열리는지 확인해요. 없으면 빈 문자열을 돌려줘요.
+function checkCover(url){
+  return new Promise(res => {
+    const im = new Image();
+    const timer = setTimeout(() => res(''), 6000);
+    im.onload = () => { clearTimeout(timer); res(im.naturalWidth > 1 ? url : ''); };
+    im.onerror = () => { clearTimeout(timer); res(''); };
+    im.src = url;
+  });
 }
 async function lookupOnline(isbn){
   try {
