@@ -282,7 +282,38 @@ async function readIsbnByOcr(fileOrBlob){
 }
 
 /* ---------- 도서 정보 조회 ---------- */
+// 국립중앙도서관 인증키: Supabase settings 테이블(key='nl_cert_key')에서 읽어요. 소유자만 읽을 수 있어요.
+let nlKey = null;
+async function getNlKey(){
+  if (nlKey !== null) return nlKey;
+  try {
+    const { data } = await sb.from('settings').select('data').eq('key', 'nl_cert_key').maybeSingle();
+    nlKey = data?.data?.value || '';
+  } catch (e) { nlKey = ''; }
+  return nlKey;
+}
+// 국립중앙도서관 검색 결과(XML)에서 ISBN이 정확히 같은 항목만 사용해요.
+async function lookupNationalLibrary(isbn){
+  const key = await getNlKey();
+  if (!key) return {};
+  const url = 'https://www.nl.go.kr/NL/search/openApi/search.do?key=' + encodeURIComponent(key) + '&kwd=' + encodeURIComponent(isbn);
+  const xml = new DOMParser().parseFromString(await fetch(url).then(x => x.text()), 'text/xml');
+  for (const item of xml.querySelectorAll('item')) {
+    const got = (item.querySelector('isbn')?.textContent || '').replace(/[^0-9]/g, '');
+    if (got && got.includes(isbn)) {
+      const title = (item.querySelector('title_info')?.textContent || '').trim();
+      const author = (item.querySelector('author_info')?.textContent || '').trim();
+      if (title) return { title, author, pages: 0, cover: '' };
+    }
+  }
+  return {};
+}
+
 async function lookupBook(isbn){
+  try {
+    const nl = await lookupNationalLibrary(isbn);
+    if (nl.title) return nl;
+  } catch (e) {}
   try {
     const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn).then(x => x.json());
     const v = r?.items?.[0]?.volumeInfo;
