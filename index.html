@@ -309,11 +309,17 @@ async function lookupNationalLibrary(isbn){
   return {};
 }
 
+// 국립중앙도서관 → Google Books → Open Library 순서로 조회해요.
+// 국립중앙도서관에서 제목·글쓴이를 찾았는데 표지가 없으면, 2·3번째 조회에서 표지(와 쪽수)를 채워요.
 async function lookupBook(isbn){
-  try {
-    const nl = await lookupNationalLibrary(isbn);
-    if (nl.title) return nl;
-  } catch (e) {}
+  let nl = {};
+  try { nl = await lookupNationalLibrary(isbn); } catch (e) {}
+  if (nl.title && nl.cover) return nl;
+  const online = await lookupOnline(isbn);
+  if (nl.title) return { title: nl.title, author: nl.author || online.author || '', pages: online.pages || 0, cover: online.cover || '' };
+  return online;
+}
+async function lookupOnline(isbn){
   try {
     const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn).then(x => x.json());
     const v = r?.items?.[0]?.volumeInfo;
