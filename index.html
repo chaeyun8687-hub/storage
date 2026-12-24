@@ -128,6 +128,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .coverWrap{position:relative}
 .doneMark{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--pink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5}
 .doneMark.inline{position:static;flex:none;width:24px;height:24px}
+.doneMark.listen{background:#8aa4d6}
 .serCount{position:absolute;top:6px;right:6px;background:var(--ink);color:#fff;font-size:11px;padding:2px 7px;border-radius:999px;z-index:5}
 .stk{position:relative;width:100%;aspect-ratio:2/3;background:var(--sub);border-radius:8px}
 .stkL{position:absolute;width:72%;aspect-ratio:2/3;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.25);overflow:hidden;background:var(--line)}
@@ -163,6 +164,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bsBar{display:grid;grid-template-columns:3em minmax(0,1fr) 2em;gap:8px;align-items:center;margin-top:4px}
 .pdCovs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .pdCovs img{width:56px;height:78px;object-fit:cover;border-radius:4px;background:var(--sub)}
+.anaT th,.anaT td{border-right:1px solid #e6d9df}
+.anaT th:last-child,.anaT td:last-child{border-right:0}
 .anaT th{text-align:left;font-weight:500}
 .anaT td{text-align:right}
 .anaT .barCell{text-align:left;min-width:180px}
@@ -593,20 +596,34 @@ function picsHtml(ds, k){
 
 // 자료(책·영상·문제집) 한 줄
 const rateSel = v => `<option value="0">없음</option>` + [1,2,3,4,5].map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}점</option>`).join('');
-function entryHtml(k, en){
+// 같은 자료를 이전 날짜에 마지막으로 기록한 쪽수(없으면 0)
+function prevPage(ds, en){
+  if (!en.ref && !en.title) return 0;
+  const days0 = Object.keys(days).filter(d => d < ds).sort().reverse();
+  for (const d of days0) for (const k of ['e','f','k']) {
+    const hit = matList(d, k).find(x => en.ref ? x.ref === en.ref : x.title === en.title);
+    if (hit && Number(hit.pg) > 0) return Number(hit.pg);
+  }
+  return 0;
+}
+function entryHtml(k, en, ds){
   const withStatus = STATUS_KEYS.includes(k), withPages = ['e','k','f'].includes(k), withRating = k !== 'm';
   const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
-  const sub = [it?.stage || en.stg || '', it?.author || ''].filter(Boolean).join(' · ');
+  const stg = it?.stage || en.stg || '';
+  const sub = [it?.author || ''].filter(Boolean).join(' · ');
+  const prev = withPages && en.s !== 'done' ? prevPage(ds, en) : 0;
+  const prevHint = prev ? `<div class="mini">이어서 ${prev + 1}쪽~ (이전 기록 ${prev}쪽까지)</div>` : '';
   return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
     <div class="entTop">
       <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
-        <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+        <div class="entHead">${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
         ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
           ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
-          ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="현재" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
+          ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="${prev ? prev + 1 : '현재'}" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
         </div>` : ''}
+        ${prevHint}
         ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span><select data-entrate aria-label="평점">${rateSel(en.sc)}</select></div>` : ''}
       </div>
     </div>
@@ -615,7 +632,7 @@ function entryHtml(k, en){
 
 function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
-  const entries = matList(ds, k).map(en => entryHtml(k, en)).join('');
+  const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
   return `<article class="card" data-k="${k}">
     <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}<span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
     <div class="row" style="margin-top:6px">
@@ -733,7 +750,7 @@ async function addEntry(ds, k, ent){
   if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'reading', pg: 0, tot: 0, sc, memo: '' }] };
+    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'done', pg: 0, tot: 0, sc, memo: '' }] };
     return r;
   });
 }
@@ -1076,12 +1093,25 @@ function readIndex(){
   const idx = {};
   for (const ds of Object.keys(days)) for (const [k] of DAY_S) for (const en of matList(ds, k)) {
     if (!en.ref) continue;
-    const o = idx[en.ref] ||= { any:false, done:false };
-    o.any = true; if (en.s === 'done') o.done = true;
+    const o = idx[en.ref] ||= { any:false, done:false, e:false, f:false };
+    o.any = true;
+    if (en.s === 'done') { o.done = true; if (k === 'e') o.e = true; if (k === 'f') o.f = true; }
   }
   return idx;
 }
-const isRead = (cat, id, idx) => { const o = idx[cat + ':' + id]; return !!o && (cat === 'videos' ? o.any : o.done); };
+// 표시: 영상=본 것 ✓, 영어책=영어책읽기 완료 ✓, 집중듣기만=♪, 한글책=완료 ✓, 읽는 중=표시 없음
+const markOf = (cat, id, idx) => {
+  const o = idx[cat + ':' + id]; if (!o) return '';
+  if (cat === 'videos') return o.any ? 'read' : '';
+  if (cat === 'ebook') return o.e ? 'read' : (o.f ? 'listen' : '');
+  return o.done ? 'read' : '';
+};
+const isRead = (cat, id, idx) => !!markOf(cat, id, idx);
+const markHtml = (cat, id, idx, inline) => {
+  const m = markOf(cat, id, idx); if (!m) return '';
+  const cls = 'doneMark' + (inline ? ' inline' : '') + (m === 'listen' ? ' listen' : '');
+  return m === 'listen' ? `<span class="${cls}" aria-label="집중듣기 완료">♪</span>` : `<span class="${cls}" aria-label="읽음">✓</span>`;
+};
 
 // 같은 시리즈는 한 묶음으로, 나머지는 한 권씩
 function buildUnits(list){
@@ -1098,9 +1128,9 @@ function buildUnits(list){
 
 function unitCard(cat, u, idx){
   if (u.type === 'item') {
-    const x = u.item, read = isRead(cat, x.id, idx);
+    const x = u.item;
     return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
-      <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${read ? '<span class="doneMark" aria-label="읽음">✓</span>' : ''}</div>
+      <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${markHtml(cat, x.id, idx, false)}</div>
       <div class="bdS"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
     </div>`;
   }
@@ -1158,7 +1188,7 @@ function openSeries(cat, name){
     <div class="serList">${list.map(x => `<button class="serRow" data-open="${esc(x.id)}">
       <div class="thumbS"><div class="cvT" data-cov="${esc(x.cover||'')}"></div></div>
       <div class="grow"><b>${seriesVol(x) < 9999 ? seriesVol(x) + '권 · ' : ''}${esc(x.title||'')}</b><div class="mini">${esc(x.stage||'-')}</div></div>
-      ${isRead(cat, x.id, idx) ? '<span class="doneMark inline" aria-label="읽음">✓</span>' : ''}
+      ${markHtml(cat, x.id, idx, true)}
     </button>`).join('')}</div>`);
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
