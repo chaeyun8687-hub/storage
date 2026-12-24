@@ -77,6 +77,34 @@ tr.tot td{background:var(--sub);font-weight:700}
 .refs{display:grid;gap:6px;margin-top:6px}
 .ref{display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--sub);border-radius:10px}
 .ref img{width:34px;height:46px;object-fit:cover;border-radius:3px;flex:none}
+.dayTop{display:grid;grid-template-columns:minmax(240px,300px) 1fr;gap:12px;align-items:start}
+.dayInfo h2{margin:0 0 8px;font-size:19px}
+.calHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.calGrid .dow{font-size:12px;color:var(--mute);padding:4px 0}
+.calD{min-height:38px;padding:0;border:0;background:none;border-radius:50%;position:relative}
+.calD.sel{background:var(--pink);color:#fff;font-weight:700}
+.calD.tod{box-shadow:inset 0 0 0 2px var(--pink)}
+.calD i{position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;background:var(--ok);border-radius:50%}
+.calD.sel i{background:#fff}
+.subjHead{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+.timers button{min-height:32px}
+.sub{font-size:15px;margin:14px 0 6px}
+.bookRow{display:flex;gap:10px;align-items:flex-start;padding:8px;background:var(--sub);border-radius:10px;margin-top:6px}
+.bookRow img{width:40px;height:54px;object-fit:cover;border-radius:4px;flex:none}
+.bookRow select{width:auto;min-height:36px}
+.bookRow input[type=number]{width:6em;min-height:36px}
+.pic{margin:0;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;width:min(100%,260px)}
+.pic img{display:block;max-width:100%;height:auto;border-radius:6px}
+.picTools{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.picTools input{width:6.5em;min-height:30px;padding:2px 6px;font-size:13px}
+.pasteZone{min-height:60px;border:2px dashed var(--line);border-radius:10px;padding:8px;margin-top:8px;color:var(--mute);outline:none}
+.pasteZone:empty::before{content:attr(data-ph)}
+.saveRow{justify-content:flex-end;margin:4px 0 12px}
+.subnav{display:flex;gap:6px;overflow-x:auto;padding:0 0 10px}
+.subnav button{min-height:34px;font-size:14px;border-radius:16px}
+.subnav button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+@media (max-width:640px){.dayTop{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -91,26 +119,27 @@ tr.tot td{background:var(--sub);font-weight:700}
 </section>
 
 <nav id="nav" role="tablist" hidden>
-  <button data-v="home">홈</button>
-  <button data-v="day">일일기록</button>
-  <button data-v="week">주간</button>
-  <button data-v="month">월별</button>
-  <button data-v="plan">계획</button>
-  <button data-v="kbook">한글책</button>
-  <button data-v="ebook">영어책</button>
-  <button data-v="videos">영상</button>
-  <button data-v="settings">설정</button>
+  <button data-m="day">일일기록</button>
+  <button data-m="stamp">도장깨기</button>
+  <button data-m="mom">엄마공간</button>
+  <button data-m="book">책나무</button>
+  <button data-m="stat">통계</button>
+  <button data-m="settings">설정</button>
 </nav>
 
 <main id="app" hidden>
-  <section id="v-home"></section>
+  <div id="subnav" class="subnav" hidden></div>
+  <section id="v-home" hidden></section>
   <section id="v-day" hidden></section>
-  <section id="v-week" hidden></section>
-  <section id="v-month" hidden></section>
-  <section id="v-plan" hidden></section>
+  <section id="v-stamp" hidden></section>
+  <section id="v-mom" hidden></section>
   <section id="v-kbook" hidden></section>
   <section id="v-ebook" hidden></section>
   <section id="v-videos" hidden></section>
+  <section id="v-math" hidden></section>
+  <section id="v-week" hidden></section>
+  <section id="v-month" hidden></section>
+  <section id="v-plan" hidden></section>
   <section id="v-settings" hidden></section>
 </main>
 
@@ -144,7 +173,7 @@ let me = null;
 let days = {};                                   // 'YYYY-MM-DD' → 기록
 let items = { kbook:{}, ebook:{}, videos:{} };   // 목록
 let plan = { l:60, f:40, e:60, k:60, m:60 };
-let view = 'home', cur = new Date(), wk = null, yr = new Date().getFullYear();
+let view = 'day', cur = new Date(), wk = null, yr = new Date().getFullYear();
 let loaded = false;
 
 /* ---------- 날짜·숫자 ---------- */
@@ -353,19 +382,37 @@ function closeModal(){ stopLiveScan(); $('modal').hidden = true; $('mbox').inner
 $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
 /* ---------- 화면 전환 ---------- */
+// 6개 메뉴와 각 메뉴 안의 하위 화면
+const MENU = {
+  day:      { subs: [['day','일일기록']] },
+  stamp:    { subs: [['stamp','도장깨기']] },
+  mom:      { subs: [['mom','엄마공간']] },
+  book:     { subs: [['kbook','한글책'],['ebook','영어책'],['videos','영어영상'],['math','수학문제집']] },
+  stat:     { subs: [['week','주간'],['month','월별'],['plan','계획']] },
+  settings: { subs: [['settings','설정']] },
+};
+const menuOf = v => Object.keys(MENU).find(m => MENU[m].subs.some(([s]) => s === v)) || 'day';
 function setView(v){
   view = v;
-  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.v === v);
+  const m = menuOf(v), sub = $('subnav');
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.m === m);
+  sub.hidden = MENU[m].subs.length < 2;
+  sub.innerHTML = MENU[m].subs.map(([s, l]) => `<button data-v="${s}" aria-selected="${s === v}">${l}</button>`).join('');
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'v-' + v;
   render();
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => setView(b.dataset.v));
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setView(MENU[b.dataset.m].subs[0][0]));
+$('subnav').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setView(b.dataset.v); };
 
 function render(){
   if (!me || !loaded) return;
   ({ home: renderHome, day: renderDay, week: renderWeek, month: renderMonth, plan: renderPlan,
      kbook: () => renderItems('kbook'), ebook: () => renderItems('ebook'), videos: () => renderItems('videos'),
-     settings: renderSettings }[view] || renderHome)();
+     math: () => renderSoon('v-math', '수학문제집'), stamp: () => renderSoon('v-stamp', '도장깨기'), mom: () => renderSoon('v-mom', '엄마공간'),
+     settings: renderSettings }[view] || renderDay)();
+}
+function renderSoon(id, title){
+  $(id).innerHTML = `<div class="card"><h2 style="margin:0 0 6px;font-size:19px">${title}</h2><p class="mini">이 메뉴는 다음 단계에서 만들어요.</p></div>`;
 }
 
 /* ---------- 홈 ---------- */
@@ -383,40 +430,166 @@ function renderHome(){
 }
 
 /* ---------- 일일기록 ---------- */
-function renderDay(){
-  const ds = iso(cur), t = cur;
-  const box = $('v-day');
-  box.innerHTML = `
-    <div class="dayNav"><button class="sm" data-dn="-1">◀</button><h2>${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 (${DOW[t.getDay()]})</h2><button class="sm" data-dn="1">▶</button><button class="sm" data-dn="0">오늘</button></div>
-    ${S.map(([k,n]) => `
-      <article class="card" data-k="${k}">
-        <div class="subj" style="grid-template-columns:7em minmax(0,1fr) auto">
-          <b>${n}</b><span class="mini">계획 ${fmtHM(num(plan[k]))}</span>
-          <div class="row" style="justify-content:flex-end"><input type="number" min="0" max="23" data-h="${k}" value="${Math.floor(val(ds,k)/60) || ''}" aria-label="${n} 시간"><span class="mini">시간</span><input type="number" min="0" max="59" data-m="${k}" value="${val(ds,k)%60 || ''}" aria-label="${n} 분"><span class="mini">분</span></div>
-        </div>
-        <textarea data-note="${k}" placeholder="${n} 메모 (읽은 책, 잘한 점, 어려웠던 점 등)">${esc((rec(ds).n||{})[k] || '')}</textarea>
-        ${BOOK_SUBJ[k] ? `<div class="row" style="margin-top:8px"><button class="sm" data-bookadd="${k}">책 추가</button><span class="mini">책을 골라 이 날 기록에 넣어요</span></div>
-          <div class="refs" id="refs-${k}">${bookRefs(ds,k)}</div>` : ''}
-        <div class="row" style="margin-top:8px">
-          <div class="photos" id="ph-${k}">${photoSlots(ds,k)}</div>
-        </div>
-      </article>`).join('')}
-    <p class="msg" id="dayMsg"></p>`;
-  hydratePhotos();
+const DAY_S = [['l','흘려듣기'],['f','집중듣기'],['e','영어책읽기'],['k','한글책읽기'],['m','수학'],['x','기타학습']];
+const RATE_KEYS = ['l','f','e','k'];
+const TIMER_MIN = [5,10,15,30,60];
+let calMonth = null, dirty = false;
+
+const starsHtml = (sg, v) => { v = Number(v)||0; return `<div class="stars" data-sg="${esc(sg)}" data-v="${v}">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" class="${n <= v ? 'on' : ''}">${n}</button>`).join('')}</div>`; };
+
+function dayHasData(ds){
+  const r = rec(ds);
+  return DAY_S.some(([k]) => val(ds,k) > 0) || Object.values(r.p||{}).some(a => a && a.length) || Object.values(r.g||{}).some(a => a && a.length);
 }
-function bookRefs(ds,k){
-  const refs = ((rec(ds).g || {})[k]) || [];
-  if (!refs.length) return '';
+function renderCal(){
+  const y = calMonth.getFullYear(), mo = calMonth.getMonth();
+  const last = new Date(y, mo+1, 0).getDate(), lead = new Date(y, mo, 1).getDay();
+  const sel = iso(cur), tds = iso(today());
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let d = 1; d <= last; d++) {
+    const ds = iso(new Date(y, mo, d));
+    cells += `<button type="button" class="calD${ds===sel?' sel':''}${ds===tds?' tod':''}" data-cal="${ds}">${d}${dayHasData(ds)?'<i></i>':''}</button>`;
+  }
+  return `<div class="calHead"><button class="sm" data-cm="-1" aria-label="이전 달">‹</button><b>${y}년 ${mo+1}월</b><button class="sm" data-cm="1" aria-label="다음 달">›</button></div>
+    <div class="calGrid">${DOW.map(w => `<span class="dow">${w}</span>`).join('')}${cells}</div>`;
+}
+
+function picHtml(ds, p, k){
+  const r = rec(ds), w = (r.pw||{})[p] || 0, rot = (r.pr||{})[p] || 0, ep = esc(p);
+  return `<figure class="pic">
+    <img data-src="${ep}" alt="첨부 사진" style="${w ? `width:${w}px;` : ''}transform:rotate(${rot}deg)">
+    <div class="picTools">
+      <button class="sm" data-pwp="0" data-p="${ep}">원본</button>
+      <button class="sm" data-pwp="400" data-p="${ep}">400</button>
+      <button class="sm" data-pwp="600" data-p="${ep}">600</button>
+      <input type="number" min="50" max="1400" placeholder="직접 px" data-pwin="${ep}" value="${w || ''}">
+      <button class="sm" data-rot="${ep}">회전 90°</button>
+      <button class="sm" data-pdel="${ep}" data-k="${k}">삭제</button>
+    </div></figure>`;
+}
+function picsHtml(ds, k){
+  return (((rec(ds).p||{})[k]) || []).map(p => picHtml(ds, p, k)).join('');
+}
+function bookRowsHtml(ds, k){
+  const d = rec(ds), refs = ((d.g||{})[k]) || [], bk = d.bk || {};
+  if (!refs.length) return '<p class="mini">아직 추가한 책이 없어요.</p>';
   return refs.map(ref => {
-    const [cat,id] = ref.split(':'); const it = items[cat]?.[id];
-    if (!it) return `<div class="ref mini">삭제된 항목</div>`;
-    return `<div class="ref"><img data-cov="${esc(it.cover||'')}" alt="" src="" hidden><div class="grow"><b>${esc(it.title||'')}</b> <span class="mini">${esc(it.stage||'')}</span></div><button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button></div>`;
+    const [cat, id] = ref.split(':'), it = items[cat]?.[id], b = bk[ref] || {};
+    if (!it) return `<div class="ref mini">삭제된 항목 <button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button></div>`;
+    return `<div class="bookRow">
+      <img data-cov="${esc(it.cover||'')}" alt="" hidden>
+      <div class="grow">
+        <div><b>${esc(it.title||'')}</b> <span class="mini">${esc(it.stage||'')}</span></div>
+        <div class="row" style="margin-top:4px">
+          <select data-bst="${esc(ref)}" aria-label="읽기 상태">
+            <option value="reading" ${b.s === 'done' ? '' : 'selected'}>읽는 중</option>
+            <option value="done" ${b.s === 'done' ? 'selected' : ''}>1권 완독</option>
+          </select>
+          <input type="number" min="0" data-bpg="${esc(ref)}" value="${b.pg || ''}" placeholder="쪽수" aria-label="읽은 쪽수"><span class="mini">쪽</span>
+        </div>
+        <div class="row" style="margin-top:4px"><span class="mini">평점</span>${starsHtml(`bsc:${ref}`, b.sc)}</div>
+      </div>
+      <button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button>
+    </div>`;
   }).join('');
 }
-function photoSlots(ds,k){
-  const pics = ((rec(ds).p || {})[k]) || [];
-  return pics.map(p => `<div class="ph" data-photo="${esc(p)}" data-k="${k}"><img alt="첨부 사진" data-src="${esc(p)}"><button data-pdel="${esc(p)}" data-k="${k}">삭제</button></div>`).join('') +
-    `<label class="addbtn">사진<br>추가<input type="file" accept="image/*" multiple data-padd="${k}"></label>`;
+function subjCard(ds, k, n, d){
+  const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
+  const books = BOOK_SUBJ[k]
+    ? `<div class="sub">읽은 책</div><div class="row"><button class="sm" data-bookadd="${k}">책 추가</button><span class="mini">책을 골라 이 날 기록에 넣어요</span></div><div class="refs" id="refs-${k}">${bookRowsHtml(ds,k)}</div>`
+    : '';
+  return `<article class="card" data-k="${k}">
+    <div class="subjHead"><b>${n}</b><span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
+    <div class="row" style="margin-top:6px">
+      <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
+      <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
+    </div>
+    <div class="row timers" style="margin-top:6px">${TIMER_MIN.map(x => `<button class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</div>
+    ${RATE_KEYS.includes(k) ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`sc:${k}`, (d.sc||{})[k])}</div>` : ''}
+    ${books}
+    <textarea data-note="${k}" placeholder="${n} 메모 (읽은 책, 잘한 점, 어려웠던 점 등)" style="margin-top:8px">${esc((d.n||{})[k] || '')}</textarea>
+    <div class="photos" id="ph-${k}" style="margin-top:8px">${picsHtml(ds,k)}<label class="addbtn">사진<br>추가<input type="file" accept="image/*" multiple data-padd="${k}"></label></div>
+  </article>`;
+}
+function analysisHtml(ds){
+  const t = parse(ds), mon = monday(t), days7 = [...Array(7)].map((_,i) => iso(addD(mon,i)));
+  const keys = DAY_S.map(([k]) => k);
+  const tr = (n, p, a, cls='') => `<tr class="${cls}"><td>${n}</td><td>${fmtHM(p)}</td><td>${fmtHM(a)}</td><td>${pct(a,p)}%</td></tr>`;
+  const planDay = DAY_S.reduce((s,[k]) => s + num(plan[k]), 0);
+  const todayRows = DAY_S.map(([k,n]) => tr(n, num(plan[k]), val(ds,k))).join('') + tr('합계', planDay, sumK(ds, keys), 'tot');
+  const weekRows = DAY_S.map(([k,n]) => tr(n, num(plan[k])*7, days7.reduce((s,x) => s + val(x,k), 0))).join('') + tr('합계', planDay*7, days7.reduce((s,x) => s + sumK(x, keys), 0), 'tot');
+  const table = rows => `<div class="tbl"><table><tr><th>구분</th><th>계획</th><th>진행</th><th>달성률</th></tr>${rows}</table></div>`;
+  return `<h3 class="sub">Today 결과분석 · ${md(t)}</h3>${table(todayRows)}
+    <h3 class="sub">Weekly 결과분석 · ${md(mon)} ~ ${md(addD(mon,6))}</h3>${table(weekRows)}`;
+}
+
+function renderDay(){
+  const t = cur, ds = iso(t), d = rec(ds);
+  if (!calMonth || calMonth.getFullYear() !== t.getFullYear() || calMonth.getMonth() !== t.getMonth()) calMonth = new Date(t.getFullYear(), t.getMonth(), 1);
+  let total = 0, tp = 0;
+  for (const [k] of DAY_S) { total += val(ds,k); tp += num(plan[k]); }
+  $('v-day').innerHTML = `
+    <div class="dayTop">
+      <div class="card" id="calBox">${renderCal()}</div>
+      <div class="card dayInfo">
+        <h2>${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 (${DOW[t.getDay()]})</h2>
+        <div class="row"><button class="sm" data-dn="-1">◀ 전날</button><button class="sm" data-dn="1">다음날 ▶</button><button class="sm" data-dn="0">오늘</button></div>
+        <p class="mini" style="margin-top:10px">오늘 합계 <b style="color:var(--ink)">${fmtHM(total)}</b> · 계획 ${fmtHM(tp)} · 달성률 ${pct(total,tp)}%</p>
+      </div>
+    </div>
+    ${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
+    <article class="card">
+      <h3 class="sub" style="margin-top:0">메모 · 사진 붙여넣기</h3>
+      <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
+      <div class="pasteZone" id="pasteZone" contenteditable="true" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
+      <div class="photos" id="ph-z" style="margin-top:8px">${picsHtml(ds,'z')}</div>
+    </article>
+    <div class="row saveRow"><span class="msg grow" id="dayMsg"></span><button class="primary" id="dSave">입력</button></div>
+    ${analysisHtml(ds)}`;
+  dirty = false;
+  hydratePhotos();
+}
+
+// 화면의 입력값을 이 날 기록 형태로 모아요.
+function collectDay(){
+  const box = $('v-day'), out = {};
+  for (const [k] of DAY_S) {
+    const h = num(box.querySelector(`[data-h="${k}"]`)?.value);
+    const m = Math.min(59, num(box.querySelector(`[data-m="${k}"]`)?.value));
+    out[k] = h*60 + m;
+  }
+  out.n = {};
+  box.querySelectorAll('[data-note]').forEach(t => { out.n[t.dataset.note] = t.value.slice(0,2000); });
+  out.sc = {}; out.bk = {};
+  box.querySelectorAll('.stars[data-sg]').forEach(el => {
+    const key = el.dataset.sg, v = Number(el.dataset.v) || 0;
+    if (key.startsWith('sc:')) out.sc[key.slice(3)] = v;
+    else if (key.startsWith('bsc:')) { const ref = key.slice(4); out.bk[ref] = { ...(out.bk[ref]||{}), sc: v }; }
+  });
+  box.querySelectorAll('[data-bst]').forEach(el => { const ref = el.dataset.bst; out.bk[ref] = { ...(out.bk[ref]||{}), s: el.value }; });
+  box.querySelectorAll('[data-bpg]').forEach(el => { const ref = el.dataset.bpg; out.bk[ref] = { ...(out.bk[ref]||{}), pg: num(el.value) }; });
+  return out;
+}
+async function patchDay(ds, fn){
+  return saveDay(ds, fn(structuredClone(rec(ds))));
+}
+// 화면에 입력 중인 값을 함께 저장하면서 바꿔요 (사진·책 추가 때 입력값이 날아가지 않게)
+async function patchFromForm(ds, fn){
+  return saveDay(ds, fn({ ...rec(ds), ...collectDay() }));
+}
+async function saveForm(){
+  const ds = iso(cur);
+  if (await saveDay(ds, collectDay())) { renderDay(); $('dayMsg').textContent = '저장했어요.'; }
+}
+async function navAway(){
+  if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
+}
+async function addPic(ds, k, file){
+  try {
+    const path = await uploadPhoto(file);
+    await patchFromForm(ds, r => { r.p = { ...(r.p||{}), [k]: [...(((r.p||{})[k]) || []), path] }; return r; });
+  } catch (err) { $('dayMsg').textContent = '사진을 올리지 못했어요: ' + err.message; }
 }
 async function hydratePhotos(){
   for (const img of document.querySelectorAll('#v-day img[data-src]')) img.src = await photoUrl(img.dataset.src);
@@ -425,44 +598,72 @@ async function hydratePhotos(){
   }
 }
 
-async function patchDay(ds, fn){
-  const r = rec(ds), next = fn(structuredClone(r));
-  return saveDay(ds, next);
-}
+$('v-day').addEventListener('input', () => { dirty = true; });
 $('v-day').addEventListener('change', async e => {
-  const ds = iso(cur), t = e.target;
-  if (t.dataset.h || t.dataset.m) {
-    const k = t.dataset.h || t.dataset.m;
-    const h = num($('v-day').querySelector(`[data-h="${k}"]`).value), m = num($('v-day').querySelector(`[data-m="${k}"]`).value);
-    await saveDay(ds, { [k]: h*60 + m }); renderDay();
-  } else if (t.dataset.note) {
-    const k = t.dataset.note;
-    await patchDay(ds, r => { r.n = { ...(r.n||{}), [k]: t.value.slice(0,2000) }; return r; });
-  } else if (t.dataset.padd !== undefined && t.files) {
+  const t = e.target, ds = iso(cur);
+  if (t.dataset.padd !== undefined && t.files) {
     const k = t.dataset.padd, files = [...t.files]; t.value = '';
-    for (const f of files) {
-      try { const path = await uploadPhoto(f);
-        await patchDay(ds, r => { r.p = { ...(r.p||{}), [k]: [...(((r.p||{})[k])||[]), path] }; return r; });
-      } catch (err) { $('dayMsg').textContent = '사진을 올리지 못했어요: ' + err.message; }
-    }
+    for (const f of files) await addPic(ds, k, f);
+    renderDay();
+  } else if (t.dataset.pwin !== undefined) {
+    const p = t.dataset.pwin, w = num(t.value);
+    await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; return r; });
     renderDay();
   }
+});
+$('v-day').addEventListener('paste', async e => {
+  if (e.target.id !== 'pasteZone') return;
+  const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  e.preventDefault(); e.target.innerHTML = '';
+  const ds = iso(cur);
+  for (const f of files) await addPic(ds, 'z', f);
+  renderDay();
 });
 $('v-day').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const ds = iso(cur);
-  if (b.dataset.dn !== undefined) { const n = Number(b.dataset.dn); cur = n ? addD(cur, n) : today(); renderDay(); return; }
+  if (b.id === 'dSave') return saveForm();
+  if (b.dataset.cm !== undefined) {
+    calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(b.dataset.cm), 1);
+    $('calBox').innerHTML = renderCal(); return;
+  }
+  if (b.dataset.cal) { await navAway(); cur = parse(b.dataset.cal); return renderDay(); }
+  if (b.dataset.dn !== undefined) { await navAway(); const n = Number(b.dataset.dn); cur = n ? addD(cur, n) : today(); return renderDay(); }
+  if (b.dataset.star) {
+    const grp = b.closest('.stars'), v = Number(b.dataset.star), old = Number(grp.dataset.v) || 0;
+    const nv = old === v ? 0 : v;
+    grp.dataset.v = nv;
+    grp.querySelectorAll('button').forEach(x => x.classList.toggle('on', Number(x.dataset.star) <= nv));
+    dirty = true; return;
+  }
+  if (b.dataset.timer) {
+    const k = b.dataset.timer, hI = $('v-day').querySelector(`[data-h="${k}"]`), mI = $('v-day').querySelector(`[data-m="${k}"]`);
+    const tot = num(hI.value)*60 + Math.min(59, num(mI.value)) + Number(b.dataset.min);
+    hI.value = Math.floor(tot/60) || ''; mI.value = tot % 60 || '';
+    dirty = true; return;
+  }
+  if (b.dataset.pwp !== undefined) {
+    const p = b.dataset.p, w = Number(b.dataset.pwp);
+    await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; return r; });
+    return renderDay();
+  }
+  if (b.dataset.rot) {
+    const p = b.dataset.rot;
+    await patchFromForm(ds, r => { r.pr = { ...(r.pr||{}), [p]: (((r.pr||{})[p] || 0) + 90) % 360 }; return r; });
+    return renderDay();
+  }
   if (b.dataset.pdel) {
     const k = b.dataset.k, p = b.dataset.pdel;
-    await patchDay(ds, r => { r.p = { ...(r.p||{}), [k]: (((r.p||{})[k])||[]).filter(x => x !== p) }; return r; });
+    await patchFromForm(ds, r => { r.p = { ...(r.p||{}), [k]: (((r.p||{})[k]) || []).filter(x => x !== p) }; return r; });
     try { await sb.storage.from(BUCKET).remove([p]); } catch (err) {}
-    renderDay(); return;
+    return renderDay();
   }
   if (b.dataset.bookadd) return openBookPicker(ds, b.dataset.bookadd);
   if (b.dataset.refdel) {
     const k = b.dataset.k, ref = b.dataset.refdel;
-    await patchDay(ds, r => { r.g = { ...(r.g||{}), [k]: (((r.g||{})[k])||[]).filter(x => x !== ref) }; return r; });
-    renderDay();
+    await patchFromForm(ds, r => { r.g = { ...(r.g||{}), [k]: (((r.g||{})[k]) || []).filter(x => x !== ref) }; return r; });
+    return renderDay();
   }
 });
 
@@ -484,7 +685,7 @@ function openBookPicker(ds, k){
   $('bpBarcode').onclick = () => openBarcodeAdd(cat, (id) => addRefToDay(ds, k, cat + ':' + id).then(() => { closeModal(); renderDay(); }));
 }
 async function addRefToDay(ds, k, ref){
-  await patchDay(ds, r => { const cur = (r.g||{})[k] || []; if (!cur.includes(ref)) r.g = { ...(r.g||{}), [k]: [...cur, ref] }; return r; });
+  await patchFromForm(ds, r => { const c = (r.g||{})[k] || []; if (!c.includes(ref)) r.g = { ...(r.g||{}), [k]: [...c, ref] }; return r; });
 }
 
 /* 바코드 추가 화면 (책 목록 항목 생성) */
