@@ -94,11 +94,16 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bookRow img{width:40px;height:54px;object-fit:cover;border-radius:4px;flex:none}
 .bookRow select{width:auto;min-height:36px}
 .bookRow input[type=number]{width:6em;min-height:36px}
-.pic{margin:0;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;width:min(100%,260px)}
+.pic{margin:0;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;max-width:100%}
 .pic img{display:block;max-width:100%;height:auto;border-radius:6px}
 .picTools{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px}
 .picTools input{width:6.5em;min-height:30px;padding:2px 6px;font-size:13px}
-.pasteZone{min-height:60px;border:2px dashed var(--line);border-radius:10px;padding:8px;margin-top:8px;color:var(--mute);outline:none}
+.entry{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;background:var(--sub)}
+.entHead{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.entries{display:grid;gap:8px;margin-top:6px}
+.entry select{width:auto;min-height:36px}
+.entry input[type=number]{min-height:36px}
+.pasteZone{min-height:60px;margin-bottom:8px;border:2px dashed var(--line);border-radius:10px;padding:8px;margin-top:8px;color:var(--mute);outline:none}
 .pasteZone:empty::before{content:attr(data-ph)}
 .saveRow{justify-content:flex-end;margin:4px 0 12px}
 .subnav{display:flex;gap:6px;overflow-x:auto;padding:0 0 10px}
@@ -166,12 +171,12 @@ const BUCKET = 'study-photos';
 const S = [['l','흘려듣기'],['f','집중듣기'],['e','영어책읽기'],['k','한글책읽기'],['m','수학']];
 const ENG = ['l','f','e'], OTH = ['k','m'];
 const DOW = ['일','월','화','수','목','금','토'];
-const CATS = { kbook:'한글책', ebook:'영어책', videos:'영상' };
+const CATS = { kbook:'한글책', ebook:'영어책', videos:'영어영상', math:'수학문제집' };
 const BOOK_SUBJ = { k:'kbook', e:'ebook' };     // 과목 → 책 목록
 
 let me = null;
 let days = {};                                   // 'YYYY-MM-DD' → 기록
-let items = { kbook:{}, ebook:{}, videos:{} };   // 목록
+let items = { kbook:{}, ebook:{}, videos:{}, math:{} };   // 목록
 let plan = { l:60, f:40, e:60, k:60, m:60 };
 let view = 'day', cur = new Date(), wk = null, yr = new Date().getFullYear();
 let loaded = false;
@@ -216,7 +221,7 @@ async function loadAll(){
   ]);
   if (d.error || i.error) { alert('기록을 불러오지 못했어요: ' + (d.error?.message || i.error?.message)); return; }
   days = {}; for (const r of d.data || []) days[r.date] = r.data || {};
-  items = { kbook:{}, ebook:{}, videos:{} };
+  items = { kbook:{}, ebook:{}, videos:{}, math:{} };
   for (const r of i.data || []) (items[r.category] ||= {})[r.id] = { id:r.id, ...(r.data||{}) };
   if (p.data?.data) plan = { ...plan, ...p.data.data };
   loaded = true;
@@ -408,7 +413,7 @@ function render(){
   if (!me || !loaded) return;
   ({ home: renderHome, day: renderDay, week: renderWeek, month: renderMonth, plan: renderPlan,
      kbook: () => renderItems('kbook'), ebook: () => renderItems('ebook'), videos: () => renderItems('videos'),
-     math: () => renderSoon('v-math', '수학문제집'), stamp: () => renderSoon('v-stamp', '도장깨기'), mom: () => renderSoon('v-mom', '엄마공간'),
+     math: () => renderItems('math'), stamp: () => renderSoon('v-stamp', '도장깨기'), mom: () => renderSoon('v-mom', '엄마공간'),
      settings: renderSettings }[view] || renderDay)();
 }
 function renderSoon(id, title){
@@ -433,13 +438,28 @@ function renderHome(){
 const DAY_S = [['l','흘려듣기'],['f','집중듣기'],['e','영어책읽기'],['k','한글책읽기'],['m','수학'],['x','기타학습']];
 const RATE_KEYS = ['l','f','e','k'];
 const TIMER_MIN = [5,10,15,30,60];
+// 과목별 자료 목록(책나무) 연결: 흘려듣기 → 영어영상, 집중듣기·영어책 → 영어책, 한글책 → 한글책, 수학 → 수학문제집
+const SRC = { l:'videos', f:'ebook', e:'ebook', k:'kbook', m:'math' };
+const SRC_NAME = { videos:'영어영상', ebook:'영어책', kbook:'한글책', math:'수학문제집' };
+const STATUS_KEYS = ['f','e','k','m'];          // 읽는 중/완독 + 쪽수를 입력하는 과목
 let calMonth = null, dirty = false;
 
 const starsHtml = (sg, v) => { v = Number(v)||0; return `<div class="stars" data-sg="${esc(sg)}" data-v="${v}">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" class="${n <= v ? 'on' : ''}">${n}</button>`).join('')}</div>`; };
 
+// 자료 목록: 새 방식(mat)이 있으면 그것, 없으면 예전 방식(g, bk)에서 옮겨 보여줘요.
+function matList(ds, k){
+  const r = rec(ds);
+  if (r.mat && r.mat[k]) return r.mat[k];
+  const refs = ((r.g||{})[k]) || [], bk = r.bk || {};
+  return refs.map(ref => {
+    const [cat, id] = ref.split(':'), it = items[cat]?.[id], b = bk[ref] || {};
+    return { id: 'L' + ref.replace(/[^a-z0-9]/gi, ''), ref, title: it?.title || '삭제된 항목', s: b.s || 'reading', pg: b.pg || 0, tot: 0, sc: b.sc || 0, memo: '' };
+  });
+}
+
 function dayHasData(ds){
   const r = rec(ds);
-  return DAY_S.some(([k]) => val(ds,k) > 0) || Object.values(r.p||{}).some(a => a && a.length) || Object.values(r.g||{}).some(a => a && a.length);
+  return DAY_S.some(([k]) => val(ds,k) > 0) || Object.values(r.p||{}).some(a => a && a.length) || Object.values(r.g||{}).some(a => a && a.length) || Object.values(r.mat||{}).some(a => a && a.length);
 }
 function renderCal(){
   const y = calMonth.getFullYear(), mo = calMonth.getMonth();
@@ -455,60 +475,55 @@ function renderCal(){
     <div class="calGrid">${DOW.map(w => `<span class="dow">${w}</span>`).join('')}${cells}</div>`;
 }
 
+// 사진: 크기·회전은 미리보기만 바뀌고, "확인"을 눌러야 저장돼요.
 function picHtml(ds, p, k){
   const r = rec(ds), w = (r.pw||{})[p] || 0, rot = (r.pr||{})[p] || 0, ep = esc(p);
-  return `<figure class="pic">
+  return `<figure class="pic" data-p="${ep}" data-k="${k}" data-pw="${w}" data-pr="${rot}">
     <img data-src="${ep}" alt="첨부 사진" style="${w ? `width:${w}px;` : ''}transform:rotate(${rot}deg)">
     <div class="picTools">
-      <button class="sm" data-pwp="0" data-p="${ep}">원본</button>
-      <button class="sm" data-pwp="400" data-p="${ep}">400</button>
-      <button class="sm" data-pwp="600" data-p="${ep}">600</button>
-      <input type="number" min="50" max="1400" placeholder="직접 px" data-pwin="${ep}" value="${w || ''}">
-      <button class="sm" data-rot="${ep}">회전 90°</button>
-      <button class="sm" data-pdel="${ep}" data-k="${k}">삭제</button>
+      <button type="button" class="sm" data-pwp="0">원본</button>
+      <button type="button" class="sm" data-pwp="400">400</button>
+      <button type="button" class="sm" data-pwp="600">600</button>
+      <input type="number" min="50" max="1400" placeholder="직접 px" data-pwin value="${w || ''}">
+      <button type="button" class="sm" data-rot>회전 90°</button>
+      <button type="button" class="sm primary" data-pok>확인</button>
+      <button type="button" class="sm" data-pdel="${ep}" data-k="${k}">삭제</button>
     </div></figure>`;
 }
 function picsHtml(ds, k){
   return (((rec(ds).p||{})[k]) || []).map(p => picHtml(ds, p, k)).join('');
 }
-function bookRowsHtml(ds, k){
-  const d = rec(ds), refs = ((d.g||{})[k]) || [], bk = d.bk || {};
-  if (!refs.length) return '<p class="mini">아직 추가한 책이 없어요.</p>';
-  return refs.map(ref => {
-    const [cat, id] = ref.split(':'), it = items[cat]?.[id], b = bk[ref] || {};
-    if (!it) return `<div class="ref mini">삭제된 항목 <button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button></div>`;
-    return `<div class="bookRow">
-      <img data-cov="${esc(it.cover||'')}" alt="" hidden>
-      <div class="grow">
-        <div><b>${esc(it.title||'')}</b> <span class="mini">${esc(it.stage||'')}</span></div>
-        <div class="row" style="margin-top:4px">
-          <select data-bst="${esc(ref)}" aria-label="읽기 상태">
-            <option value="reading" ${b.s === 'done' ? '' : 'selected'}>읽는 중</option>
-            <option value="done" ${b.s === 'done' ? 'selected' : ''}>1권 완독</option>
-          </select>
-          <input type="number" min="0" data-bpg="${esc(ref)}" value="${b.pg || ''}" placeholder="쪽수" aria-label="읽은 쪽수"><span class="mini">쪽</span>
-        </div>
-        <div class="row" style="margin-top:4px"><span class="mini">평점</span>${starsHtml(`bsc:${ref}`, b.sc)}</div>
-      </div>
-      <button class="sm" data-refdel="${esc(ref)}" data-k="${k}">빼기</button>
-    </div>`;
-  }).join('');
+
+// 자료(책·영상·문제집) 한 줄
+function entryHtml(k, en){
+  const withStatus = STATUS_KEYS.includes(k), withPages = k !== 'l';
+  return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
+    <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+    <div class="row" style="margin-top:6px">
+      ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
+      ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="현재" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
+    </div>
+    <div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`esc:${en.id}`, en.sc)}</div>
+    <textarea data-entmemo rows="2" placeholder="메모" style="margin-top:6px">${esc(en.memo||'')}</textarea>
+  </div>`;
 }
+
 function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
-  const books = BOOK_SUBJ[k]
-    ? `<div class="sub">읽은 책</div><div class="row"><button class="sm" data-bookadd="${k}">책 추가</button><span class="mini">책을 골라 이 날 기록에 넣어요</span></div><div class="refs" id="refs-${k}">${bookRowsHtml(ds,k)}</div>`
-    : '';
+  const entries = matList(ds, k).map(en => entryHtml(k, en)).join('');
   return `<article class="card" data-k="${k}">
     <div class="subjHead"><b>${n}</b><span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
     </div>
-    <div class="row timers" style="margin-top:6px">${TIMER_MIN.map(x => `<button class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</div>
-    ${RATE_KEYS.includes(k) ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`sc:${k}`, (d.sc||{})[k])}</div>` : ''}
-    ${books}
-    <textarea data-note="${k}" placeholder="${n} 메모 (읽은 책, 잘한 점, 어려웠던 점 등)" style="margin-top:8px">${esc((d.n||{})[k] || '')}</textarea>
+    <div class="row timers" style="margin-top:6px">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</div>
+    ${RATE_KEYS.includes(k) ? `<div class="row" style="margin-top:6px"><span class="mini">과목 평점</span>${starsHtml(`sc:${k}`, (d.sc||{})[k])}</div>` : ''}
+    ${SRC[k] ? `<div class="sub">${k === 'l' ? '영상' : k === 'm' ? '문제집' : '책'} 기록</div>
+      <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
+      <div class="entries">${entries || '<p class="mini">아직 추가한 자료가 없어요.</p>'}</div>` : ''}
+    <textarea data-note="${k}" placeholder="${n} 메모" style="margin-top:8px">${esc((d.n||{})[k] || '')}</textarea>
+    <div class="pasteZone" contenteditable="true" data-paste="${k}" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
     <div class="photos" id="ph-${k}" style="margin-top:8px">${picsHtml(ds,k)}<label class="addbtn">사진<br>추가<input type="file" accept="image/*" multiple data-padd="${k}"></label></div>
   </article>`;
 }
@@ -540,9 +555,9 @@ function renderDay(){
     </div>
     ${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
     <article class="card">
-      <h3 class="sub" style="margin-top:0">메모 · 사진 붙여넣기</h3>
+      <h3 class="sub" style="margin-top:0">오늘 메모 · 사진</h3>
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
-      <div class="pasteZone" id="pasteZone" contenteditable="true" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
+      <div class="pasteZone" contenteditable="true" data-paste="z" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
       <div class="photos" id="ph-z" style="margin-top:8px">${picsHtml(ds,'z')}</div>
     </article>
     <div class="row saveRow"><span class="msg grow" id="dayMsg"></span><button class="primary" id="dSave">입력</button></div>
@@ -561,20 +576,23 @@ function collectDay(){
   }
   out.n = {};
   box.querySelectorAll('[data-note]').forEach(t => { out.n[t.dataset.note] = t.value.slice(0,2000); });
-  out.sc = {}; out.bk = {};
-  box.querySelectorAll('.stars[data-sg]').forEach(el => {
-    const key = el.dataset.sg, v = Number(el.dataset.v) || 0;
-    if (key.startsWith('sc:')) out.sc[key.slice(3)] = v;
-    else if (key.startsWith('bsc:')) { const ref = key.slice(4); out.bk[ref] = { ...(out.bk[ref]||{}), sc: v }; }
+  out.sc = {};
+  box.querySelectorAll('.stars[data-sg^="sc:"]').forEach(el => { out.sc[el.dataset.sg.slice(3)] = Number(el.dataset.v) || 0; });
+  out.mat = {};
+  for (const [k] of DAY_S) out.mat[k] = [];
+  box.querySelectorAll('.entry').forEach(el => {
+    const q = s => el.querySelector(s);
+    out.mat[el.dataset.k].push({
+      id: el.dataset.id, ref: el.dataset.ref, title: el.dataset.title,
+      s: q('[data-ents]')?.value || 'reading',
+      pg: num(q('[data-entpg]')?.value), tot: num(q('[data-enttot]')?.value),
+      sc: Number(q('.stars')?.dataset.v) || 0,
+      memo: (q('[data-entmemo]')?.value || '').slice(0,500),
+    });
   });
-  box.querySelectorAll('[data-bst]').forEach(el => { const ref = el.dataset.bst; out.bk[ref] = { ...(out.bk[ref]||{}), s: el.value }; });
-  box.querySelectorAll('[data-bpg]').forEach(el => { const ref = el.dataset.bpg; out.bk[ref] = { ...(out.bk[ref]||{}), pg: num(el.value) }; });
   return out;
 }
-async function patchDay(ds, fn){
-  return saveDay(ds, fn(structuredClone(rec(ds))));
-}
-// 화면에 입력 중인 값을 함께 저장하면서 바꿔요 (사진·책 추가 때 입력값이 날아가지 않게)
+// 화면에 입력 중인 값을 함께 저장하면서 바꿔요 (사진·자료 추가·삭제 때 입력값이 날아가지 않게)
 async function patchFromForm(ds, fn){
   return saveDay(ds, fn({ ...rec(ds), ...collectDay() }));
 }
@@ -584,6 +602,13 @@ async function saveForm(){
 }
 async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
+}
+async function addEntry(ds, k, ent){
+  return patchFromForm(ds, r => {
+    const list = (r.mat||{})[k] || [];
+    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'reading', pg: 0, tot: 0, sc: 0, memo: '' }] };
+    return r;
+  });
 }
 async function addPic(ds, k, file){
   try {
@@ -598,6 +623,80 @@ async function hydratePhotos(){
   }
 }
 
+// 자료 추가 창: 목록에서 고르기 / 바코드 / 책 검색(국립중앙도서관·예스24) / 직접 입력
+function openMaterialPicker(ds, k){
+  const cat = SRC[k], label = DAY_S.find(([x]) => x === k)[1];
+  const canBarcode = cat === 'kbook' || cat === 'ebook' || cat === 'math';
+  const canSearch = k === 'k';
+  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}));
+  openModal(`
+    <div class="row"><h3 class="grow">${label} 자료 추가</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="row">
+      ${canBarcode ? '<button class="primary" id="mBar">바코드로 추가</button>' : ''}
+      ${canSearch ? '<button id="mSrchToggle">책 검색</button>' : ''}
+    </div>
+    ${canSearch ? `<div id="mSrch" class="hidden">
+      <div class="row"><input id="mKw" placeholder="책 제목 (국립중앙도서관 검색)"><button id="mKwOk">검색</button></div>
+      <div class="row"><button id="mYes">예스24에서 찾기</button><button id="mNl">국립중앙도서관 열기</button></div>
+      <div class="pick" id="mKwList"></div>
+    </div>` : ''}
+    <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
+    <div class="pick" id="mList">${list.map(x => `<button data-pick="${esc(x.id)}">[${esc(x.stage||'-')}] ${esc(x.title||'')}</button>`).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
+    <p class="msg" id="mMsg" aria-live="polite"></p>`);
+  $('mClose').onclick = closeModal;
+  $('mQ').oninput = () => { const q = $('mQ').value.trim().toLowerCase(); for (const b of $('mList').querySelectorAll('[data-pick]')) b.hidden = !!q && !b.textContent.toLowerCase().includes(q); };
+  $('mList').onclick = async e => {
+    const b = e.target.closest('[data-pick]'); if (!b) return;
+    const it = items[cat]?.[b.dataset.pick]; if (!it) return;
+    await addEntry(ds, k, { ref: cat + ':' + it.id, title: it.title || '' }); closeModal(); renderDay();
+  };
+  $('mFreeOk').onclick = async () => {
+    const title = $('mFree').value.trim();
+    if (!title) { $('mMsg').textContent = '제목을 입력해 주세요.'; return; }
+    await addEntry(ds, k, { ref: '', title }); closeModal(); renderDay();
+  };
+  $('mFree').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('mFreeOk').click(); } });
+  if (canBarcode) $('mBar').onclick = () => openBarcodeAdd(cat, async (id) => {
+    const it = items[cat]?.[id];
+    await addEntry(ds, k, { ref: cat + ':' + id, title: it?.title || '' }); closeModal(); renderDay();
+  });
+  if (canSearch) {
+    $('mSrchToggle').onclick = () => $('mSrch').classList.toggle('hidden');
+    $('mKwOk').onclick = async () => {
+      const q = $('mKw').value.trim(); if (!q) return;
+      $('mMsg').textContent = '검색하는 중이에요…';
+      try {
+        const results = await searchNl(q);
+        $('mMsg').textContent = results.length ? '' : '검색 결과가 없어요. 예스24에서 찾아 보세요.';
+        $('mKwList').innerHTML = results.map((r,i) => `<button data-nl="${i}">${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}</span></button>`).join('');
+        $('mKwList').onclick = async e => {
+          const b = e.target.closest('[data-nl]'); if (!b) return;
+          const r = results[Number(b.dataset.nl)];
+          const it = { id: uid(), isbn: r.isbn, stage: '', title: r.title, author: r.author, pages: 0, series: '', memo: '', cover: '', score: 0, created: Date.now() };
+          if (!await saveItem(cat, it)) return;
+          await addEntry(ds, k, { ref: cat + ':' + it.id, title: it.title }); closeModal(); renderDay();
+        };
+      } catch (err) { $('mMsg').textContent = '검색하지 못했어요: ' + err.message; }
+    };
+    $('mYes').onclick = () => { const q = $('mKw').value.trim(); window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent(q), '_blank', 'noopener'); };
+    $('mNl').onclick = () => window.open('https://www.nl.go.kr/', '_blank', 'noopener');
+  }
+}
+// 국립중앙도서관 제목 검색 (결과 목록)
+async function searchNl(kwd){
+  const key = await getNlKey();
+  if (!key) throw new Error('국립중앙도서관 인증키가 없어요');
+  const url = 'https://www.nl.go.kr/NL/search/openApi/search.do?key=' + encodeURIComponent(key) + '&kwd=' + encodeURIComponent(kwd);
+  const xml = new DOMParser().parseFromString(await fetch(url).then(x => x.text()), 'text/xml');
+  return [...xml.querySelectorAll('item')].map(item => ({
+    title: (item.querySelector('title_info')?.textContent || '').trim(),
+    author: (item.querySelector('author_info')?.textContent || '').trim(),
+    type: (item.querySelector('type_name')?.textContent || '').trim(),
+    isbn: (item.querySelector('isbn')?.textContent || '').replace(/[^0-9]/g, ''),
+  })).filter(x => x.title).slice(0, 30);
+}
+
 $('v-day').addEventListener('input', () => { dirty = true; });
 $('v-day').addEventListener('change', async e => {
   const t = e.target, ds = iso(cur);
@@ -606,18 +705,17 @@ $('v-day').addEventListener('change', async e => {
     for (const f of files) await addPic(ds, k, f);
     renderDay();
   } else if (t.dataset.pwin !== undefined) {
-    const p = t.dataset.pwin, w = num(t.value);
-    await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; return r; });
-    renderDay();
+    const fig = t.closest('.pic'); fig.dataset.pw = num(t.value);
+    const img = fig.querySelector('img'), w = num(t.value); img.style.width = w ? w + 'px' : '';
   }
 });
 $('v-day').addEventListener('paste', async e => {
-  if (e.target.id !== 'pasteZone') return;
+  const zone = e.target.closest?.('[data-paste]'); if (!zone) return;
   const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
   if (!files.length) return;
-  e.preventDefault(); e.target.innerHTML = '';
-  const ds = iso(cur);
-  for (const f of files) await addPic(ds, 'z', f);
+  e.preventDefault(); zone.innerHTML = '';
+  const ds = iso(cur), k = zone.dataset.paste;
+  for (const f of files) await addPic(ds, k, f);
   renderDay();
 });
 $('v-day').addEventListener('click', async e => {
@@ -643,15 +741,22 @@ $('v-day').addEventListener('click', async e => {
     hI.value = Math.floor(tot/60) || ''; mI.value = tot % 60 || '';
     dirty = true; return;
   }
-  if (b.dataset.pwp !== undefined) {
-    const p = b.dataset.p, w = Number(b.dataset.pwp);
-    await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; return r; });
-    return renderDay();
-  }
-  if (b.dataset.rot) {
-    const p = b.dataset.rot;
-    await patchFromForm(ds, r => { r.pr = { ...(r.pr||{}), [p]: (((r.pr||{})[p] || 0) + 90) % 360 }; return r; });
-    return renderDay();
+  // 사진 크기·회전: 미리보기만 바꾸고 "확인"에서 저장
+  if (b.dataset.pwp !== undefined || b.hasAttribute('data-rot') || b.hasAttribute('data-pok')) {
+    const fig = b.closest('.pic'), img = fig.querySelector('img');
+    if (b.dataset.pwp !== undefined) {
+      const w = Number(b.dataset.pwp); fig.dataset.pw = w;
+      fig.querySelector('[data-pwin]').value = w || '';
+      img.style.width = w ? w + 'px' : '';
+    } else if (b.hasAttribute('data-rot')) {
+      const rot = ((Number(fig.dataset.pr) || 0) + 90) % 360;
+      fig.dataset.pr = rot; img.style.transform = `rotate(${rot}deg)`;
+    } else {
+      const p = fig.dataset.p, w = Number(fig.dataset.pw) || 0, rot = Number(fig.dataset.pr) || 0;
+      await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; r.pr = { ...(r.pr||{}), [p]: rot }; return r; });
+      renderDay(); $('dayMsg').textContent = '사진 크기를 저장했어요.';
+    }
+    return;
   }
   if (b.dataset.pdel) {
     const k = b.dataset.k, p = b.dataset.pdel;
@@ -659,34 +764,13 @@ $('v-day').addEventListener('click', async e => {
     try { await sb.storage.from(BUCKET).remove([p]); } catch (err) {}
     return renderDay();
   }
-  if (b.dataset.bookadd) return openBookPicker(ds, b.dataset.bookadd);
-  if (b.dataset.refdel) {
-    const k = b.dataset.k, ref = b.dataset.refdel;
-    await patchFromForm(ds, r => { r.g = { ...(r.g||{}), [k]: (((r.g||{})[k]) || []).filter(x => x !== ref) }; return r; });
+  if (b.dataset.matadd) return openMaterialPicker(ds, b.dataset.matadd);
+  if (b.dataset.entdel) {
+    const k = b.dataset.k, id = b.dataset.entdel;
+    await patchFromForm(ds, r => { r.mat = { ...(r.mat||{}), [k]: ((r.mat||{})[k] || []).filter(x => x.id !== id) }; return r; });
     return renderDay();
   }
 });
-
-/* 책 고르기 / 바코드로 추가 (일일기록에 넣기) */
-function openBookPicker(ds, k){
-  const cat = BOOK_SUBJ[k];
-  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}));
-  openModal(`
-    <div class="row"><h3 class="grow">${CATS[cat]} 고르기</h3><button class="sm" id="mClose">닫기</button></div>
-    <div class="row"><button class="primary" id="bpBarcode">바코드로 추가</button><span class="mini">새 책이면 목록에 먼저 저장해요</span></div>
-    <input id="bpQ" placeholder="제목·단계 검색">
-    <div class="pick" id="bpList">${list.map(x => `<button data-pick="${esc(x.id)}">[${esc(x.stage||'-')}] ${esc(x.title||'')}</button>`).join('') || '<p class="mini">목록이 비어 있어요.</p>'}</div>`);
-  $('mClose').onclick = closeModal;
-  $('bpQ').oninput = () => { const q = $('bpQ').value.trim().toLowerCase(); for (const b of $('bpList').querySelectorAll('[data-pick]')) b.hidden = !!q && !b.textContent.toLowerCase().includes(q); };
-  $('bpList').onclick = async e => {
-    const b = e.target.closest('[data-pick]'); if (!b) return;
-    await addRefToDay(ds, k, cat + ':' + b.dataset.pick); closeModal(); renderDay();
-  };
-  $('bpBarcode').onclick = () => openBarcodeAdd(cat, (id) => addRefToDay(ds, k, cat + ':' + id).then(() => { closeModal(); renderDay(); }));
-}
-async function addRefToDay(ds, k, ref){
-  await patchFromForm(ds, r => { const c = (r.g||{})[k] || []; if (!c.includes(ref)) r.g = { ...(r.g||{}), [k]: [...c, ref] }; return r; });
-}
 
 /* 바코드 추가 화면 (책 목록 항목 생성) */
 function openBarcodeAdd(cat, done){
