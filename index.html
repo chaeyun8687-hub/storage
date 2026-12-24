@@ -163,6 +163,16 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bsBar{display:grid;grid-template-columns:3em minmax(0,1fr) 2em;gap:8px;align-items:center;margin-top:4px}
 .pdCovs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .pdCovs img{width:56px;height:78px;object-fit:cover;border-radius:4px;background:var(--sub)}
+.anaT th{text-align:left;font-weight:500}
+.anaT td{text-align:right}
+.anaT .barCell{text-align:left;min-width:180px}
+.anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;overflow:hidden}
+.anaT .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pink);border-radius:4px}
+.anaT .barCell b{margin-left:6px;font-size:13px}
+.anaT tr.tot th,.anaT tr.tot td{font-weight:700;background:var(--sub)}
+.anaT tr.sub th,.anaT tr.sub td{background:#fff3f7}
+.anaT.wk td,.anaT.wk th{text-align:right;white-space:nowrap}
+.anaT.wk th:first-child{text-align:left}
 </style>
 </head>
 <body>
@@ -623,14 +633,34 @@ function subjCard(ds, k, n, d){
 }
 function analysisHtml(ds){
   const t = parse(ds), mon = monday(t), days7 = [...Array(7)].map((_,i) => iso(addD(mon,i)));
-  const keys = DAY_S.map(([k]) => k);
-  const tr = (n, p, a, cls='') => `<tr class="${cls}"><td>${n}</td><td>${fmtHM(p)}</td><td>${fmtHM(a)}</td><td>${pct(a,p)}%</td></tr>`;
-  const planDay = DAY_S.reduce((s,[k]) => s + num(plan[k]), 0);
-  const todayRows = DAY_S.map(([k,n]) => tr(n, num(plan[k]), val(ds,k))).join('') + tr('합계', planDay, sumK(ds, keys), 'tot');
-  const weekRows = DAY_S.map(([k,n]) => tr(n, num(plan[k])*7, days7.reduce((s,x) => s + val(x,k), 0))).join('') + tr('합계', planDay*7, days7.reduce((s,x) => s + sumK(x, keys), 0), 'tot');
-  const table = rows => `<div class="tbl"><table><tr><th>구분</th><th>계획</th><th>진행</th><th>달성률</th></tr>${rows}</table></div>`;
-  return `<h3 class="sub">Today 결과분석 · ${md(t)}</h3>${table(todayRows)}
-    <h3 class="sub">Weekly 결과분석 · ${md(mon)} ~ ${md(addD(mon,6))}</h3>${table(weekRows)}`;
+  const DW7 = ['월','화','수','목','금','토','일'];
+  const ENG2 = ['l','f','e'], OTH2 = ['k','m','x'], ALL = [...ENG2, ...OTH2];
+  const planOf = ks => ks.reduce((a,k) => a + num(plan[k]), 0);
+  // Today: 달성률은 막대로 (100%를 넘으면 막대도 길어져요)
+  const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(plan[k])));
+  const tPlan = planOf(ALL), tAct = sumK(ds, ALL);
+  const scale = Math.max(100, ...todayPcts, pct(tAct, tPlan));
+  const barCell = p => `<td class="barCell"><div class="bar"><i style="width:${(p/scale*100).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
+  const todayRows = DAY_S.map(([k,n], i) => {
+    const pl = num(plan[k]), ac = val(ds,k);
+    return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i])}</tr>`;
+  }).join('') + `<tr class="tot"><th>합계</th><td>${fmtHM(tPlan)}</td><td>${fmtHM(tAct)}</td>${barCell(pct(tAct, tPlan))}</tr>`;
+  // Weekly: 월~일 기록, 주간 합계, 일평균, 계획, 달성률
+  const wRow = (n, ks, cls='') => {
+    const days = days7.map(x => ks.reduce((a,k) => a + val(x,k), 0));
+    const week = days.reduce((a,v) => a + v, 0), pl = planOf(ks) * 7;
+    return `<tr class="${cls}"><th>${n}</th>${days.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td><b>${fmtHM(week)}</b></td><td>${fmtHM(Math.round(week/7))}</td><td>${fmtHM(pl)}</td><td>${pct(week, pl)}%</td></tr>`;
+  };
+  const weekRows = [
+    wRow('흘려듣기', ['l']), wRow('집중듣기', ['f']), wRow('영어책읽기', ['e']),
+    wRow('영어 합계', ENG2, 'sub'), wRow('한글책읽기', ['k']), wRow('수학', ['m']), wRow('기타학습', ['x']),
+    wRow('영어 外 합계', OTH2, 'sub'), wRow('합계', ALL, 'tot'),
+  ].join('');
+  const head = `<tr><th>구분</th>${days7.map((x,i) => `<th>${md(parse(x))}<br>${DW7[i]}</th>`).join('')}<th>주간 합계</th><th>일평균</th><th>계획</th><th>달성률</th></tr>`;
+  return `<h3 class="sub">Today 결과분석 · ${md(t)} (${DOW[t.getDay()]})</h3>
+    <div class="tbl"><table class="anaT"><tr><th>구분</th><th>계획</th><th>진행시간</th><th>달성률</th></tr>${todayRows}</table></div>
+    <h3 class="sub">Weekly 결과분석 · ${md(mon)} ~ ${md(addD(mon,6))}</h3>
+    <div class="tbl"><table class="anaT wk">${head}${weekRows}</table></div>`;
 }
 
 function renderDay(){
