@@ -1762,7 +1762,7 @@ function cropBlob(cv, b){
     c.toBlob(bl => res(bl), 'image/jpeg', 0.85);
   });
 }
-// 페이지마다 글자 줄(y 위치)과 그림(표지)을 위에서 아래 순서로 모아요.
+// 페이지마다 두 가지 방식으로 글자를 읽어 합쳐요. 그림(표지)은 따로 잘라 둡니다.
 async function pdfExtract(file, onProgress){
   const pdfjs = await loadPdfJs();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
@@ -1771,29 +1771,77 @@ async function pdfExtract(file, onProgress){
   for (let p = 1; p <= doc.numPages; p++) {
     onProgress(`${p}쪽을 읽는 중이에요 (전체 ${doc.numPages}쪽)…`);
     const page = await doc.getPage(p);
-    const vp = page.getViewport({ scale: 2.2 });
+    const vp = page.getViewport({ scale: 3 });
     const cv = document.createElement('canvas');
     cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     const boxes = await pdfPageBoxes(page, vp, pdfjs);
-    const { data } = await worker.recognize(cv);
-    const raw = data.lines?.length ? data.lines.map(l => ({ text: l.text, bb: l.bbox }))
-                                   : data.text.split('\n').map(t => ({ text: t, bb: null }));
-    const pageEv = [];
-    for (const l of raw) {
-      if (!l.text || !l.text.trim()) continue;
+    // 1) 줄 단위 읽기
+    await worker.setParameters({ tessedit_pageseg_mode: '4' });
+    const { data: d4 } = await worker.recognize(cv);
+    const raw = d4.lines?.length ? d4.lines.map(l => ({ text: l.text, bb: l.bbox }))
+                                 : d4.text.split('\n').map((t, i) => ({ text: t, bb: null, i }));
+    const rows = [];
+    raw.forEach((l, i) => {
+      if (!l.text || !l.text.trim()) return;
       if (l.bb) {
         const cx = (l.bb.x0 + l.bb.x1) / 2, cy = (l.bb.y0 + l.bb.y1) / 2;
         // 표지 그림 안의 글자는 제목이 아니므로 뺍니다.
-        if (boxes.some(b => cx >= b.x0 && cx <= b.x1 && cy >= b.y0 && cy <= b.y1)) continue;
-        pageEv.push({ t: 't', y: l.bb.y0, text: l.text });
-      } else pageEv.push({ t: 't', y: pageEv.length, text: l.text });
-    }
+        if (boxes.some(b => cx >= b.x0 && cx <= b.x1 && cy >= b.y0 && cy <= b.y1)) return;
+        rows.push({ t: 't', y: l.bb.y0, text: l.text });
+      } else rows.push({ t: 't', y: i, text: l.text });
+    });
+    rows.sort((a, b) => a.y - b.y);
+    // 2) 흩어진 읽기(sparse)로 평점을 채우고 빠진 항목을 보충
+    let lines11 = [];
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: '11' });
+      const { data: d11 } = await worker.recognize(cv);
+      lines11 = (d11.text || '').split('\n');
+    } catch (err) { lines11 = []; }
+    await worker.setParameters({ tessedit_pageseg_mode: '4' });
+    const pageEv = mergeOcr(rows, lines11);
     for (const b of boxes) pageEv.push({ t: 'i', y: b.y0, blob: await cropBlob(cv, b) });
     pageEv.sort((a, b) => a.y - b.y);
     events.push(...pageEv);
   }
   return events;
+}
+// 한글 낱글자 사이의 띄어쓰기 틈(OCR이 만든 것)을 없애요. 예: "큐 브" → "큐브"
+const fixKoSpace = s => s.replace(/(?<=[가-힣])\s+(?=[가-힣])/g, '');
+const PDF_HDR_KEY = n => n.replace(/\s/g, '').slice(0, 3); // 흘려듣, 집중듣, 영어책, 한글책, 수학
+const normT = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+const isItemLine = l => /^\[?[^\]\s]{1,6}\]\s*.+/.test(l) && !/공개|MEMO|총|시간|※/i.test(l);
+const itemBody = l => l.replace(/^\[?[^\]\s]{1,6}\]\s*/, '');
+const splitRating = body => {
+  // 3점 / | 3 / 33 | 처럼 OCR이 다르게 읽어도 마지막 한 자리 숫자를 평점으로 봐요.
+  const rm = body.match(/(?:(\d)\s*점|[|｜]\s*(\d)|(\d)\s*[|｜])[\s|｜=.]*$/);
+  return { title: (rm ? body.slice(0, rm.index) : body).replace(/[|｜=.\s]+$/, '').trim(), rating: rm ? Number(rm[1] || rm[2] || rm[3]) : 0 };
+};
+// 두 번째 읽기 결과(흩어진 글자 방식)로 빠진 평점을 채우고, 첫 번째 읽기에서 빠진 항목 줄을 보충해요.
+function mergeOcr(rows, lines11){
+  const extra = lines11.map(l => l.replace(/\s+/g, ' ').trim()).filter(isItemLine)
+    .map(l => ({ ...splitRating(itemBody(l)), used: false }));
+  const same = (a, b) => {
+    const x = normT(a).replace(/\(.*\)/g, ''), y = normT(b).replace(/\(.*\)/g, '');
+    return !!x && !!y && (x.includes(y.slice(0, 10)) || y.includes(x.slice(0, 10)));
+  };
+  const inserts = {};
+  let prevRow = -1;
+  const out = rows.map(r => ({ ...r }));
+  for (const x of extra) {
+    const idx = out.findIndex(r => isItemLine(r.text) && !r.matched && same(splitRating(itemBody(r.text)).title, x.title));
+    if (idx >= 0) {
+      out[idx].matched = true;
+      if (!/\d\s*점|[|｜]\s*\d/.test(out[idx].text) && x.rating) out[idx].text += ' | ' + x.rating;
+      prevRow = idx;
+    } else if (x.title && isItemLine('[J] ' + x.title) && !out.some(r => isItemLine(r.text) && same(splitRating(itemBody(r.text)).title, x.title))) {
+      (inserts[prevRow] ||= []).push({ t: 't', y: prevRow >= 0 ? out[prevRow].y + 0.1 : -1, text: '[J] ' + x.title + (x.rating ? ' | ' + x.rating : '') });
+    }
+  }
+  const result = [...(inserts[-1] || [])];
+  out.forEach((r, i) => { result.push(r); result.push(...(inserts[i] || [])); });
+  return result.map(({ matched, ...r }) => r);
 }
 function parsePdfEvents(events, fileName){
   const full = events.filter(e => e.t === 't').map(e => e.text).join('\n');
@@ -1810,35 +1858,40 @@ function parsePdfEvents(events, fileName){
     if (ev.t === 'i') { if (cur && !memoMode) subj[cur].covers.push(ev.blob); continue; }
     const line = ev.text.replace(/\s+/g, ' ').trim();
     if (!line) continue;
-    if (/공개\s*MEMO/i.test(line) || /^\W*MEMO\W*$/i.test(line) || /^공개\W*$/.test(line)) { memoMode = true; cur = null; continue; }
+    const cp = line.replace(/\s/g, '');
+    // 공개 MEMO 제목에서만 메모를 시작해요 ("Memory" 같은 제목에 걸리지 않게).
+    if (/공개MEMO/i.test(cp) || /^\W*MEMO\W*$/i.test(line) || /^공개\W*$/.test(cp)) { memoMode = true; cur = null; continue; }
     if (memoMode) {
       if (/※|작성일/.test(line)) { memoMode = false; continue; }
       if (!/^top$/i.test(line)) memo.push(line);
       continue;
     }
-    const compact = line.replace(/\s/g, '');
-    const hdr = PDF_SUBJ.find(([, n]) => compact.includes(n.replace(/\s/g, '')) && !line.includes('[') && /\d+(시간|분)/.test(compact));
+    // 과목 머리줄: 글자 사이 띄어쓰기와 "기" 같은 끝글자가 OCR에서 빠져도 찾아요.
+    const hdr = PDF_SUBJ.find(([, n]) => cp.includes(PDF_HDR_KEY(n)) && !line.includes('[') && /\d+(시간|분)/.test(cp));
     if (hdr) {
       cur = hdr[0];
-      const h = compact.match(/(\d+)시간/), m = compact.match(/(\d+)분/), c = compact.match(/총(\d+)권/);
-      subj[cur].min = (h ? +h[1] : 0) * 60 + (m ? +m[1] : 0);
+      const h = cp.match(/(\d+)시간/), m = cp.match(/(\d+)분/), c = cp.match(/(\d+)권/);
+      let hh = h ? +h[1] : 0; if (hh > 9) hh = hh % 10;
+      subj[cur].min = hh * 60 + (m ? +m[1] : 0);
       subj[cur].cnt = c ? Number(c[1]) : 0;
       continue;
     }
-    if (/※|작성일|총\s*시간|총시간|총\s*\d+\s*권/.test(line)) { cur = null; continue; }
-    const it = line.match(/^\[[^\]]*\]\s*(.+)$/);
+    // 바닥글(※)은 건너뛰고, 합계 줄에서만 과목을 닫아요.
+    if (/※/.test(line)) continue;
+    if (/작성일|총시간|총\s*\d+\s*권/.test(cp)) { cur = null; continue; }
+    const it = line.match(/^\[?[^\]\s]{1,6}\]\s*(.+)$/);
     if (it && cur) {
       const body = it[1];
-      const r = body.match(/(\d)\s*점\s*$/) || body.match(/[|｜]\s*(\d)\s*[|｜]?\s*$/);
-      const title = body.replace(/\s*\d\s*점\s*$/, '').replace(/\s*[|｜]\s*\d?\s*[|｜]?\s*$/, '').replace(/[|｜]+\s*$/, '').trim();
-      if (title) subj[cur].lines.push({ title, rating: r ? Number(r[1]) : 0, cover: null });
+      // 평점: "3점", "| 3", "| 5 |" 같은 표기를 모두 읽어요.
+      const { title: t0, rating } = splitRating(it[1]);
+      const title = fixKoSpace(t0);
+      if (title) subj[cur].lines.push({ title, rating, cover: null });
     }
   }
   // 글자 줄과 표지 그림은 같은 순서로 짝지어요.
   for (const [k] of PDF_SUBJ) subj[k].lines.forEach((l, i) => { l.cover = subj[k].covers[i] || null; });
   return { ds, subj, memo: memo.join('\n') };
 }
-const normT = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
 // 책나무에 같은 제목이 있으면 그 항목과 연결해요. 없으면 글자 그대로 기록해요.
 function matchItem(cat, title){
   const t = normT(title); if (!t) return null;
