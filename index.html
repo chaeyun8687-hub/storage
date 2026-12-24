@@ -110,6 +110,18 @@ tr.tot td{background:var(--sub);font-weight:700}
 .subnav button{min-height:34px;font-size:14px;border-radius:16px}
 .subnav button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 @media (max-width:640px){.dayTop{grid-template-columns:1fr}}
+.gridS{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.bkS{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
+.bkS .cv{width:100%;aspect-ratio:2/3;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
+.bkS .cv img{width:100%;height:100%;object-fit:cover}
+.bdS{padding:6px 8px 8px;display:grid;gap:3px}
+.bdS b{font-size:13px;line-height:1.3}
+.bdS .tag{font-size:11px;padding:1px 6px;justify-self:start}
+.memoS{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px}
+.cvD{width:110px;aspect-ratio:2/3;flex:none;background:var(--sub);border-radius:8px;display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
+.cvD img{width:100%;height:100%;object-fit:cover}
+.detailTop{display:flex;gap:12px;align-items:flex-start;margin-bottom:6px}
+.coverPick{display:flex;gap:12px;align-items:flex-start}
 </style>
 </head>
 <body>
@@ -926,17 +938,13 @@ function renderItems(cat){
     <div class="row" style="margin-bottom:12px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${cat !== 'videos' ? '<button class="primary" data-iadd="1">바코드로 추가</button>' : ''}
       <button data-iadd="manual">직접 추가</button></div>
-    <div class="grid">${list.map(x => `
-      <div class="bk">
+    <div class="gridS">${list.map(x => `
+      <div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
         <div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>
-        <div class="bd">
+        <div class="bdS">
           <span class="tag">${esc(x.stage||'-')}</span>
           <b>${esc(x.title||'')}</b>
-          ${x.series ? `<span class="mini">${esc(x.series)}</span>` : ''}
-          ${x.author ? `<span class="mini">${esc(x.author)}${x.pages ? ' · ' + x.pages + '쪽' : ''}</span>` : ''}
-          ${x.memo ? `<span class="mini" style="white-space:pre-wrap">${esc(x.memo)}</span>` : ''}
-          <div class="stars">${[1,2,3,4,5].map(n => `<button class="${n===x.score?'on':''}" data-score="${n}" data-cat="${cat}" data-id="${esc(x.id)}">${n}</button>`).join('')}</div>
-          <div class="row"><button class="sm" data-edit="${esc(x.id)}" data-cat="${cat}">수정</button><button class="sm" data-del="${esc(x.id)}" data-cat="${cat}">삭제</button></div>
+          ${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}
         </div>
       </div>`).join('') || '<p class="mini">아직 추가한 항목이 없어요.</p>'}</div>`;
   hydrateCovers(box);
@@ -947,38 +955,91 @@ async function hydrateCovers(box){
     if (u) el.innerHTML = `<img src="${esc(u)}" alt="표지">`;
   }
 }
-['kbook','ebook','videos'].forEach(cat => {
-  $('v-' + cat).addEventListener('click', async e => {
+
+// 이 항목을 일일기록에 넣은 날들 (최신순) — 책나무와 일일기록을 자동으로 이어 줘요.
+function itemHistory(cat, id){
+  const ref = cat + ':' + id, out = [];
+  for (const ds of Object.keys(days).sort().reverse()) {
+    for (const [k] of DAY_S) {
+      if (SRC[k] !== cat) continue;
+      for (const en of matList(ds, k)) if (en.ref === ref) out.push({ ...en, ds, k });
+    }
+  }
+  return out;
+}
+function openItemDetail(cat, id){
+  const it = items[cat]?.[id]; if (!it) return;
+  const hist = itemHistory(cat, id), isVid = cat === 'videos';
+  const stars = v => v ? '★'.repeat(v) + '☆'.repeat(5 - v) : '-';
+  openModal(`
+    <div class="row"><h3 class="grow">${esc(it.title||'')}</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="detailTop">
+      <div class="cvD" data-cov="${esc(it.cover||'')}">표지 없음</div>
+      <div class="grow">
+        <span class="tag">${esc(it.stage||'-')}</span>
+        ${it.author ? `<p class="mini" style="margin:6px 0 0">${esc(it.author)}</p>` : ''}
+        ${it.memo ? `<p class="mini" style="white-space:pre-wrap;margin:6px 0 0">${esc(it.memo)}</p>` : ''}
+        <div class="row" style="margin-top:10px"><button class="sm" id="dEdit">수정</button><button class="sm" id="dDel">삭제</button></div>
+      </div>
+    </div>
+    <h3 class="sub">${isVid ? '본 날짜' : '읽은 날짜'} · 일일기록 연동</h3>
+    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : h.pg + (h.tot ? '/' + h.tot : '') + '쪽'}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
+  hydrateCovers($('mbox'));
+  $('mClose').onclick = closeModal;
+  $('dEdit').onclick = () => openItemForm(cat, it);
+  $('dDel').onclick = async () => {
+    if (!confirm('이 항목을 삭제할까요? (일일기록의 기록은 남아요)')) return;
+    if (await removeItem(cat, id)) { closeModal(); renderItems(cat); }
+  };
+}
+
+['kbook','ebook','videos','math'].forEach(cat => {
+  $('v-' + cat).addEventListener('click', e => {
+    const o = e.target.closest('[data-open]');
+    if (o) return openItemDetail(cat, o.dataset.open);
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.iadd === '1') return openBarcodeAdd(cat, () => { closeModal(); renderItems(cat); });
     if (b.dataset.iadd === 'manual') return openItemForm(cat, null);
-    if (b.dataset.score) {
-      const it = items[cat][b.dataset.id]; if (!it) return;
-      const v = Number(b.dataset.score) === it.score ? 0 : Number(b.dataset.score);
-      await saveItem(cat, { ...it, score: v }); renderItems(cat); return;
-    }
-    if (b.dataset.edit) return openItemForm(cat, items[cat][b.dataset.edit]);
-    if (b.dataset.del) {
-      if (await removeItem(cat, b.dataset.del)) renderItems(cat);
-    }
+  });
+  $('v-' + cat).addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const o = e.target.closest('[data-open]'); if (o) openItemDetail(cat, o.dataset.open);
   });
 });
 
 function openItemForm(cat, it){
-  const x = it || {};
+  const x = it || {}, isBook = cat !== 'videos';
   openModal(`
     <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
     <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
     <label>제목<input id="fTitle" maxlength="200" value="${esc(x.title||'')}"></label>
-    ${cat !== 'videos' ? `<label>글쓴이<input id="fAuthor" maxlength="200" value="${esc(x.author||'')}"></label>
+    ${isBook ? `<label>글쓴이<input id="fAuthor" maxlength="200" value="${esc(x.author||'')}"></label>
     <label>쪽수<input id="fPages" type="number" min="0" value="${x.pages||''}"></label>` : ''}
     <label>시리즈 표시<input id="fSeries" maxlength="160" value="${esc(x.series||'')}"></label>
     <label>메모<textarea id="fMemo" maxlength="1000">${esc(x.memo||'')}</textarea></label>
-    <label>표지 사진 ${x.cover ? '(바꾸려면 새로 고르세요)' : ''}<input id="fCover" type="file" accept="image/*"></label>
+    <div class="sub" style="margin:4px 0 0">표지 사진</div>
+    <div class="coverPick">
+      <div class="cvD" id="fCovPrev" data-cov="${esc(x.cover||'')}">표지 없음</div>
+      <div class="grow" style="display:grid;gap:8px">
+        <div class="pasteZone" id="fPaste" contenteditable="true" data-ph="표지 사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
+        <label class="fileLbl">파일에서 고르기<input type="file" accept="image/*" id="fCover"></label>
+      </div>
+    </div>
     <div class="row"><button class="primary" id="fSave">저장</button><span class="mini" id="fMsg"></span></div>`);
   $('mClose').onclick = closeModal;
+  hydrateCovers($('mbox'));
   let coverFile = null;
-  $('fCover').onchange = e => { coverFile = e.target.files[0] || null; };
+  const preview = file => {
+    coverFile = file;
+    $('fCovPrev').innerHTML = `<img src="${URL.createObjectURL(file)}" alt="표지">`;
+    $('fMsg').textContent = '표지를 골랐어요. 저장을 누르면 올라가요.';
+  };
+  $('fCover').onchange = e => { const f = e.target.files[0]; if (f) preview(f); };
+  $('fPaste').addEventListener('paste', e => {
+    const f = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0];
+    if (!f) return;
+    e.preventDefault(); $('fPaste').innerHTML = ''; preview(f);
+  });
   $('fSave').onclick = async () => {
     const title = $('fTitle').value.trim();
     if (!title) { $('fMsg').textContent = '제목을 입력해 주세요.'; return; }
@@ -987,7 +1048,7 @@ function openItemForm(cat, it){
     try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { $('fMsg').textContent = '표지 사진을 올리지 못했어요.'; return; }
     const id = x.id || uid();
     const item = { ...x, id, stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now() };
-    if (cat !== 'videos') { item.author = $('fAuthor').value.trim(); item.pages = num($('fPages').value); }
+    if (isBook) { item.author = $('fAuthor').value.trim(); item.pages = num($('fPages').value); }
     if (await saveItem(cat, item)) { closeModal(); renderItems(cat); }
     else $('fMsg').textContent = '';
   };
