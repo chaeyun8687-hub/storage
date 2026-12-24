@@ -582,20 +582,22 @@ function picsHtml(ds, k){
 }
 
 // 자료(책·영상·문제집) 한 줄
+const rateSel = v => `<option value="0">없음</option>` + [1,2,3,4,5].map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}점</option>`).join('');
 function entryHtml(k, en){
   const withStatus = STATUS_KEYS.includes(k), withPages = ['e','k','f'].includes(k), withRating = k !== 'm';
   const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
+  const sub = [it?.stage || en.stg || '', it?.author || ''].filter(Boolean).join(' · ');
   return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
     <div class="entTop">
       <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
         <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+        ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
           ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
           ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="현재" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
         </div>` : ''}
-        ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`esc:${en.id}`, en.sc)}</div>` : ''}
-        <textarea data-entmemo rows="2" placeholder="메모" style="margin-top:6px">${esc(en.memo||'')}</textarea>
+        ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span><select data-entrate aria-label="평점">${rateSel(en.sc)}</select></div>` : ''}
       </div>
     </div>
   </div>`;
@@ -609,8 +611,8 @@ function subjCard(ds, k, n, d){
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
+      <span class="timers">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</span>
     </div>
-    <div class="row timers" style="margin-top:6px">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</div>
     ${SRC[k] ? `<div class="sub">${k === 'l' ? '영상' : k === 'm' ? '문제집' : '책'} 기록</div>
       <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
       <div class="entries">${entries || '<p class="mini">아직 추가한 자료가 없어요.</p>'}</div>` : ''}
@@ -678,8 +680,8 @@ function collectDay(){
       id: el.dataset.id, ref: el.dataset.ref, title: el.dataset.title,
       s: q('[data-ents]')?.value || 'reading',
       pg: num(q('[data-entpg]')?.value), tot: num(q('[data-enttot]')?.value),
-      sc: Number(q('.stars')?.dataset.v) || 0,
-      memo: (q('[data-entmemo]')?.value || '').slice(0,500),
+      sc: Number(q('[data-entrate]')?.value) || 0,
+      memo: '',
     });
   });
   return out;
@@ -1811,6 +1813,13 @@ async function pdfExtract(file, onProgress){
 const fixKoSpace = s => s.replace(/(?<=[가-힣])\s+(?=[가-힣])/g, '');
 const PDF_HDR_KEY = n => n.replace(/\s/g, '').slice(0, 3); // 흘려듣, 집중듣, 영어책, 한글책, 수학
 const normT = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+const normStage = (raw, cur) => {
+  const d = String(raw).replace(/\D/g, '');
+  if (/[가-힣]/.test(raw)) return String(raw).trim();
+  if (/^[JK]/i.test(raw)) return String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const pre = cur === 'k' ? 'JK' : cur === 'l' ? 'JD' : 'J';
+  return d ? pre + d.slice(-1) : '';
+};
 const isItemLine = l => /^\[?[^\]\s]{1,6}\]\s*.+/.test(l) && !/공개|MEMO|총|시간|※/i.test(l);
 const itemBody = l => l.replace(/^\[?[^\]\s]{1,6}\]\s*/, '');
 const splitRating = body => {
@@ -1879,13 +1888,11 @@ function parsePdfEvents(events, fileName){
     // 바닥글(※)은 건너뛰고, 합계 줄에서만 과목을 닫아요.
     if (/※/.test(line)) continue;
     if (/작성일|총시간|총\s*\d+\s*권/.test(cp)) { cur = null; continue; }
-    const it = line.match(/^\[?[^\]\s]{1,6}\]\s*(.+)$/);
+    const it = line.match(/^\[?([^\]\s]{1,6})\]\s*(.+)$/);
     if (it && cur) {
-      const body = it[1];
-      // 평점: "3점", "| 3", "| 5 |" 같은 표기를 모두 읽어요.
-      const { title: t0, rating } = splitRating(it[1]);
-      const title = fixKoSpace(t0);
-      if (title) subj[cur].lines.push({ title, rating, cover: null });
+      // 단계([J3] 등)와 제목만 가져와요. 평점은 가져오지 않아요.
+      const title = fixKoSpace(splitRating(it[2]).title);
+      if (title) subj[cur].lines.push({ title, stage: normStage(it[1], cur), cover: null });
     }
   }
   // 글자 줄과 표지 그림은 같은 순서로 짝지어요.
@@ -1913,8 +1920,8 @@ function showPdfPreview(){
           <input type="number" min="0" max="59" data-pdm="${k}" value="${v.min % 60 || ''}" style="width:4.5em"><span class="mini">분</span>
           <span class="mini">총</span><input type="number" min="0" data-pdc="${k}" value="${v.cnt || ''}" style="width:4.5em"><span class="mini">권</span></div>
         ${v.covers.length ? `<div class="pdCovs">${v.covers.map(b => `<img src="${URL.createObjectURL(b)}" alt="">`).join('')}</div>` : ''}
-        <textarea data-pdl="${k}" rows="${Math.max(3, v.lines.length + 1)}">${esc(v.lines.map(x => x.title + (x.rating ? ' | ' + x.rating : '')).join('\n'))}</textarea>
-        <p class="mini">한 줄에 한 권씩 "제목 | 평점"으로 적어요. 위의 그림은 줄 순서대로 표지가 돼요.</p>
+        <textarea data-pdl="${k}" rows="${Math.max(3, v.lines.length + 1)}">${esc(v.lines.map(x => (x.stage ? '[' + x.stage + '] ' : '') + x.title).join('\n'))}</textarea>
+        <p class="mini">한 줄에 한 권씩 "[단계] 제목"으로 적어요. 위의 그림은 줄 순서대로 표지가 돼요. 평점은 가져오지 않아요.</p>
       </div>`;
     }).join('')}
     <label>메모 (공개 MEMO와 비공개 MEMO를 합친 내용)<textarea id="pdMemo" rows="5">${esc(d.memo)}</textarea></label>
@@ -1950,14 +1957,14 @@ $('v-settings').addEventListener('click', async e => {
       const lines = q(`[data-pdl="${k}"]`).value.split('\n').map(s => s.trim()).filter(Boolean);
       const out = [];
       for (let i = 0; i < lines.length; i++) {
-        const r = lines[i].match(/^(.*?)\s*\|\s*(\d)\s*$/);
-        const title = (r ? r[1] : lines[i]).trim();
-        const rating = r ? Number(r[2]) : 0;
+        const sm = lines[i].match(/^\[([^\]]*)\]\s*(.*)$/);
+        const stg = sm ? sm[1].trim() : '';
+        const title = (sm ? sm[2] : lines[i]).trim();
         const it = matchItem(cat, title);
         const blob = pdfDraft?.subj[k]?.lines[i]?.cover;
         const cov = blob && !it?.cover ? await uploadPhoto(blob) : '';
         out.push({ id: uid(), ref: it ? `${cat}:${it.id}` : '', title: it ? it.title : title,
-                   s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: rating, memo: '', cov });
+                   stg: it?.stage || stg, s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: 0, memo: '', cov });
       }
       mat[k] = out;
     }
