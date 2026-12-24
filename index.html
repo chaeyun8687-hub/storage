@@ -1720,9 +1720,141 @@ $('v-bookstat').addEventListener('click', e => {
   bsYr += Number(b.dataset.by); renderBookStat();
 });
 
+/* ---------- PDF로 일일기록 가져오기 (잠수네 학습노트) ---------- */
+// 글자 인식(OCR)으로 날짜·과목별 시간·자료·공개 MEMO를 읽고, 미리보기에서 고친 뒤 그 날짜에만 저장해요.
+const PDF_SUBJ = [['l','흘려듣기','videos'],['f','집중듣기','ebook'],['e','영어책읽기','ebook'],['k','한글책읽기','kbook'],['m','수학','math']];
+let pdfjsP = null, pdfDraft = null;
+const loadPdfJs = () => pdfjsP ||= import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs').then(m => {
+  m.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  return m;
+});
+async function pdfText(file, onProgress){
+  const pdfjs = await loadPdfJs();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const worker = await getTextWorker();
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    onProgress(`${p}쪽 글자를 읽는 중이에요 (전체 ${doc.numPages}쪽)…`);
+    const page = await doc.getPage(p);
+    const vp = page.getViewport({ scale: 2.2 });
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const { data } = await worker.recognize(cv);
+    pages.push(data.text);
+  }
+  return pages.join('\n');
+}
+function parsePdfText(text, fileName){
+  const lines = text.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const full = lines.join('\n');
+  let ds = '';
+  const dm = full.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/) || full.match(/(\d{4})[-.](\d{1,2})[-.](\d{1,2})/);
+  const fm = String(fileName).match(/(\d{4})(\d{2})(\d{2})/);
+  if (dm) ds = `${dm[1]}-${pad(+dm[2])}-${pad(+dm[3])}`;
+  else if (fm) ds = `${fm[1]}-${fm[2]}-${fm[3]}`;
+  const subj = {};
+  for (const [k] of PDF_SUBJ) subj[k] = { min: 0, lines: [] };
+  const memo = [];
+  let cur = null, memoMode = false;
+  for (const line of lines) {
+    if (/MEMO/i.test(line)) { memoMode = true; cur = null; continue; }
+    if (memoMode) {
+      if (/※|작성일/.test(line)) { memoMode = false; continue; }
+      if (!/^top$/i.test(line)) memo.push(line);
+      continue;
+    }
+    const hdr = PDF_SUBJ.find(([, n]) => line.includes(n) && !line.includes('[') && /\d+\s*(시간|분)/.test(line));
+    if (hdr) {
+      cur = hdr[0];
+      const h = line.match(/(\d+)\s*시간/), m = line.match(/(\d+)\s*분/);
+      subj[cur].min = (h ? +h[1] : 0) * 60 + (m ? +m[1] : 0);
+      continue;
+    }
+    if (/※|작성일|총\s*시간|총시간|총\s*\d+\s*권/.test(line)) { cur = null; continue; }
+    const it = line.match(/^\[[^\]]*\]\s*(.+)$/);
+    if (it && cur) {
+      const r = it[1].match(/(\d)\s*점\s*$/);
+      const title = it[1].replace(/\s*\d\s*점\s*$/, '').trim();
+      if (title) subj[cur].lines.push({ title, rating: r ? Number(r[1]) : 0 });
+    }
+  }
+  return { ds, subj, memo: memo.join('\n') };
+}
+const normT = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+// 책나무에 같은 제목이 있으면 그 항목과 연결해요. 없으면 글자 그대로 기록해요.
+function matchItem(cat, title){
+  const t = normT(title); if (!t) return null;
+  for (const it of Object.values(items[cat] || {})) {
+    const u = normT(it.title); if (!u) continue;
+    if (u === t || (u.length >= 6 && (t.includes(u) || u.includes(t)))) return it;
+  }
+  return null;
+}
+function showPdfPreview(){
+  const d = pdfDraft;
+  $('pdfPrev').innerHTML = `
+    <label>날짜<input type="date" id="pdDate" value="${esc(d.ds)}"></label>
+    ${PDF_SUBJ.map(([k, n]) => {
+      const v = d.subj[k];
+      return `<div class="card pdSub">
+        <div class="row"><b class="grow">${n}</b>
+          <input type="number" min="0" data-pdh="${k}" value="${Math.floor(v.min / 60) || ''}" style="width:4.5em"><span class="mini">시간</span>
+          <input type="number" min="0" max="59" data-pdm="${k}" value="${v.min % 60 || ''}" style="width:4.5em"><span class="mini">분</span></div>
+        <textarea data-pdl="${k}" rows="${Math.max(3, v.lines.length + 1)}">${esc(v.lines.map(x => x.title + (x.rating ? ' | ' + x.rating : '')).join('\n'))}</textarea>
+        <p class="mini">한 줄에 한 권씩 "제목 | 평점"으로 적어요. 평점이 없으면 비워 두세요.</p>
+      </div>`;
+    }).join('')}
+    <label>메모 (공개 MEMO와 비공개 MEMO를 합친 내용)<textarea id="pdMemo" rows="5">${esc(d.memo)}</textarea></label>
+    <p class="mini" style="color:#b3261e">저장하면 이 날짜의 시간·자료·메모가 바뀌어요. 다른 날짜는 건드리지 않아요.</p>
+    <div class="row"><button class="primary" id="pdSave">이 날짜에 저장</button><span class="mini" id="pdMsg"></span></div>`;
+}
+$('v-settings').addEventListener('change', async e => {
+  if (e.target.id !== 'pdfFile') return;
+  const f = e.target.files[0]; if (!f) return;
+  const msg = $('pdfMsg');
+  $('pdfPrev').innerHTML = ''; pdfDraft = null;
+  try {
+    pdfDraft = parsePdfText(await pdfText(f, t => { msg.textContent = t; }), f.name);
+    msg.textContent = pdfDraft.ds ? '읽었어요. 아래 내용을 확인하고 고쳐 주세요.' : '날짜를 찾지 못했어요. 날짜를 직접 골라 주세요.';
+    showPdfPreview();
+  } catch (err) {
+    msg.textContent = 'PDF를 읽지 못했어요: ' + err.message;
+  }
+});
+$('v-settings').addEventListener('click', async e => {
+  if (e.target.id !== 'pdSave') return;
+  const q = s => $('v-settings').querySelector(s);
+  const ds = q('#pdDate').value, msg = q('#pdMsg');
+  if (!ds) { msg.textContent = '날짜를 골라 주세요.'; return; }
+  const old = rec(ds);
+  const mat = { ...(old.mat || {}) }, patch = {};
+  for (const [k, , cat] of PDF_SUBJ) {
+    patch[k] = num(q(`[data-pdh="${k}"]`).value) * 60 + Math.min(59, num(q(`[data-pdm="${k}"]`).value));
+    const lines = q(`[data-pdl="${k}"]`).value.split('\n').map(s => s.trim()).filter(Boolean);
+    mat[k] = lines.map(line => {
+      const r = line.match(/^(.*?)\s*\|\s*(\d)\s*$/);
+      const title = (r ? r[1] : line).trim();
+      const rating = r ? Number(r[2]) : 0;
+      const it = matchItem(cat, title);
+      return { id: uid(), ref: it ? `${cat}:${it.id}` : '', title: it ? it.title : title,
+               s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: rating, memo: '' };
+    });
+  }
+  patch.mat = mat;
+  patch.n = { ...(old.n || {}), memo: q('#pdMemo').value.trim().slice(0, 2000) };
+  msg.textContent = '저장 중…';
+  msg.textContent = (await saveDay(ds, patch)) ? `${ds} 기록을 저장했어요.` : '';
+});
+
 /* ---------- 설정: 아티팩트 기록 가져오기 ---------- */
 function renderSettings(){
   $('v-settings').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
+      <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
+      <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
+      <p class="msg" id="pdfMsg"></p>
+      <div id="pdfPrev"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">아티팩트에서 내려받은 <b>artifact-export.json</b> 파일을 고르면, 월별 기록과 책·영상 목록을 옮겨요. 사진은 옮겨지지 않고 다시 올려야 해요.</p>
       <p class="mini" style="margin:0 0 10px;color:#b3261e"><b>주의:</b> 이 기능은 일일기록을 파일 내용으로 덮어써요. 지금은 쓰지 마세요.</p>
