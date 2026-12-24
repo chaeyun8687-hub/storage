@@ -1044,7 +1044,7 @@ function openSeries(cat, name){
   const idx = readIndex();
   openModal(`
     <div class="row"><h3 class="grow">${esc(name)} <span class="mini">${list.length}권</span></h3><button class="sm" id="mClose">닫기</button></div>
-    <div class="row"><button class="sm" id="sRename">이름 바꾸기</button><button class="sm" id="sUngroup">묶음 해제</button><button class="sm" id="sDelAll" style="color:#b3261e">시리즈 삭제</button></div>
+    <div class="row"><button class="sm" id="sRename">이름 바꾸기</button><button class="sm" id="sUngroup">묶음 해제</button><button class="sm" id="sDelAll" style="color:#b3261e">시리즈 전체 삭제</button></div>
     <div class="serList">${list.map(x => `<button class="serRow" data-open="${esc(x.id)}">
       <div class="thumbS"><div class="cvT" data-cov="${esc(x.cover||'')}"></div></div>
       <div class="grow"><b>${seriesVol(x) < 9999 ? seriesVol(x) + '권 · ' : ''}${esc(x.title||'')}</b><div class="mini">${esc(x.stage||'-')}</div></div>
@@ -1065,7 +1065,8 @@ function openSeries(cat, name){
     closeModal(); renderItems(cat);
   };
   $('sDelAll').onclick = async () => {
-    if (!confirm(`"${name}" ${list.length}권을 모두 삭제할까요? 되돌릴 수 없어요.`)) return;
+    const typed = prompt(`${list.length}권이 모두 지워져요. 되돌릴 수 없어요.\n지우려면 시리즈 이름 "${name}"을 그대로 입력하세요.`);
+    if (typed !== name) return;
     for (const x of list) await removeItem(cat, x.id);
     closeModal(); renderItems(cat);
   };
@@ -1193,10 +1194,35 @@ function renderSettings(){
   $('v-settings').innerHTML = `
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">아티팩트에서 내려받은 <b>artifact-export.json</b> 파일을 고르면, 월별 기록과 책·영상 목록을 옮겨요. 사진은 옮겨지지 않고 다시 올려야 해요.</p>
+      <p class="mini" style="margin:0 0 10px;color:#b3261e"><b>주의:</b> 이 기능은 일일기록을 파일 내용으로 덮어써요. 지금은 쓰지 마세요.</p>
       <label class="fileLbl">파일 고르기<input type="file" accept="application/json,.json" id="impFile"></label>
-      <p class="msg" id="impMsg"></p></div>`;
+      <p class="msg" id="impMsg"></p></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">시리즈만 되살리기</h2>
+      <p class="mini" style="margin:0 0 10px">지운 책을 기록 파일에서 다시 가져와요. 이미 있는 책과 일일기록은 바꾸지 않아요. 일일기록 연결도 그대로 살아나요.</p>
+      <div class="row"><input id="rsName" placeholder="시리즈 이름 (예: Nate the Great)" value="Nate the Great"><input id="rsStage" placeholder="단계 (비우면 전체)" value="J4" style="max-width:9em"></div>
+      <label class="fileLbl" style="margin-top:8px">기록 파일 고르기<input type="file" accept="application/json,.json" id="rsFile"></label>
+      <p class="msg" id="rsMsg"></p></div>`;
 }
 $('v-settings').addEventListener('change', async e => {
+  if (e.target.id === 'rsFile') {
+    const f = e.target.files[0]; if (!f) return;
+    const name = $('rsName').value.trim().toLowerCase(), stage = $('rsStage').value.trim();
+    $('rsMsg').textContent = '되살리는 중…';
+    try {
+      const data = JSON.parse(await f.text());
+      let n = 0;
+      for (const cat of ['kbook','ebook','videos']) for (const id in (data[cat] || {})) {
+        const x = data[cat][id] || {};
+        if (items[cat]?.[id]) continue;                                   // 이미 있는 책은 건드리지 않아요
+        if (name && !(String(x.series||'') + ' ' + String(x.title||'')).toLowerCase().includes(name)) continue;
+        if (stage && (x.stage || '') !== stage) continue;
+        const { id: _i, cover, ...rest } = x;
+        if (await saveItem(cat, { id, ...rest, cover: isHex32(cover) ? '' : (cover || '') })) n++;
+      }
+      $('rsMsg').textContent = n ? `${n}권을 되살렸어요. 책나무에서 확인해 주세요.` : '되살릴 책이 없었어요. 이름이나 단계를 확인해 주세요.';
+    } catch (err) { $('rsMsg').textContent = '되살리지 못했어요: ' + (err.message || err); }
+    return;
+  }
   if (e.target.id !== 'impFile') return;
   const f = e.target.files[0]; if (!f) return;
   $('impMsg').textContent = '가져오는 중…';
