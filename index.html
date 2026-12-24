@@ -164,9 +164,15 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bsBar{display:grid;grid-template-columns:3em minmax(0,1fr) 2em;gap:8px;align-items:center;margin-top:4px}
 .pdCovs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .pdCovs img{width:56px;height:78px;object-fit:cover;border-radius:4px;background:var(--sub)}
+.dvCard{margin-top:10px;padding:12px 14px}
+.dvHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.dvHead span{color:var(--mute)}
+.dvList{margin:8px 0 0;padding-left:18px;line-height:1.9}
+.dvTitle{font-weight:500}
+.dvMemo{margin:8px 0 0;white-space:pre-wrap}
 .anaT th,.anaT td{border-right:1px solid #e6d9df}
 .anaT th:last-child,.anaT td:last-child{border-right:0}
-.anaT th{text-align:left;font-weight:500}
+.anaT th{text-align:center;font-weight:500}
 .anaT td{text-align:right}
 .anaT .barCell{text-align:left;min-width:180px}
 .anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;overflow:hidden}
@@ -175,7 +181,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .anaT tr.tot th,.anaT tr.tot td{font-weight:700;background:var(--sub)}
 .anaT tr.sub th,.anaT tr.sub td{background:#fff3f7}
 .anaT.wk td,.anaT.wk th{text-align:right;white-space:nowrap}
-.anaT.wk th:first-child{text-align:left}
+.anaT.wk th{text-align:center}
+.anaT td:first-child,.anaT th:first-child{text-align:center}
 </style>
 </head>
 <body>
@@ -680,6 +687,28 @@ function analysisHtml(ds){
     <div class="tbl"><table class="anaT wk">${head}${weekRows}</table></div>`;
 }
 
+let dayView = false; // 일일기록 보기 모드(입력칸 숨김)
+const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
+function dayViewHtml(ds, d){
+  const parts = DAY_S.map(([k,n]) => {
+    const mins = val(ds,k), list = matList(ds,k);
+    if (!mins && !list.length) return '';
+    const items = list.map(en => {
+      const pg = Number(en.pg) > 0 ? ` <span class="mini">${Number(en.pg)}${Number(en.tot) > 0 ? '/' + Number(en.tot) : ''}쪽</span>` : '';
+      const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
+      const rate = en.sc ? ` <b>${en.sc}점</b>` : '';
+      return `<li><span class="dvTitle">${esc(en.title||'')}</span>${reading}${pg}${rate}</li>`;
+    }).join('');
+    return `<article class="card dvCard">
+      <div class="dvHead"><b>${n}</b><span>${mins ? hmKo(mins) : '-'}</span></div>
+      ${items ? `<ul class="dvList">${items}</ul>` : ''}
+    </article>`;
+  }).join('');
+  const memo = (d.n||{}).memo;
+  const memoHtml = memo ? `<article class="card dvCard"><div class="dvHead"><b>오늘 메모</b></div><p class="dvMemo">${esc(memo)}</p></article>` : '';
+  return (parts || '<p class="mini">이 날 입력된 기록이 없어요.</p>') + memoHtml;
+}
+
 function renderDay(){
   const t = cur, ds = iso(t), d = rec(ds);
   if (!calMonth || calMonth.getFullYear() !== t.getFullYear() || calMonth.getMonth() !== t.getMonth()) calMonth = new Date(t.getFullYear(), t.getMonth(), 1);
@@ -690,18 +719,18 @@ function renderDay(){
       <div class="card" id="calBox">${renderCal()}</div>
       <div class="card dayInfo">
         <h2>${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 (${DOW[t.getDay()]})</h2>
-        <div class="row"><button class="sm" data-dn="-1">◀ 전날</button><button class="sm" data-dn="1">다음날 ▶</button><button class="sm" data-dn="0">오늘</button></div>
+        <div class="row"><button class="sm" data-dn="-1">◀ 전날</button><button class="sm" data-dn="1">다음날 ▶</button><button class="sm" data-dn="0">오늘</button><button class="sm" id="dayViewBtn">${dayView ? '입력 화면으로' : '일일기록 보기'}</button></div>
         <p class="mini" style="margin-top:10px">오늘 합계 <b style="color:var(--ink)">${fmtHM(total)}</b> · 계획 ${fmtHM(tp)} · 달성률 ${pct(total,tp)}%</p>
       </div>
     </div>
-    ${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
+    ${dayView ? dayViewHtml(ds, d) : `${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
     <article class="card">
       <h3 class="sub" style="margin-top:0">오늘 메모 · 사진</h3>
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
       <div class="pasteZone" contenteditable="true" data-paste="z" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
       <div class="photos" id="ph-z" style="margin-top:8px">${picsHtml(ds,'z')}</div>
     </article>
-    <div class="row saveRow"><span class="msg grow" id="dayMsg"></span><button class="primary" id="dSave">입력</button></div>
+    <div class="row saveRow"><span class="msg grow" id="dayMsg"></span><button class="primary" id="dSave">입력</button></div>`}
     ${analysisHtml(ds)}`;
   dirty = false;
   hydratePhotos();
@@ -866,6 +895,7 @@ $('v-day').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const ds = iso(cur);
   if (b.id === 'dSave') return saveForm();
+  if (b.id === 'dayViewBtn') { await navAway(); dayView = !dayView; return renderDay(); }
   if (b.dataset.cm !== undefined) {
     calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(b.dataset.cm), 1);
     $('calBox').innerHTML = renderCal(); return;
