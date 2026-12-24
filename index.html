@@ -122,6 +122,21 @@ tr.tot td{background:var(--sub);font-weight:700}
 .cvD img{width:100%;height:100%;object-fit:cover}
 .detailTop{display:flex;gap:12px;align-items:flex-start;margin-bottom:6px}
 .coverPick{display:flex;gap:12px;align-items:flex-start}
+.listSearch{width:100%}
+.stageList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.stageBtn{display:flex;justify-content:space-between;align-items:center;min-height:52px;text-align:left;gap:6px}
+.coverWrap{position:relative}
+.doneMark{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--pink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5}
+.doneMark.inline{position:static;flex:none;width:24px;height:24px}
+.serCount{position:absolute;top:6px;right:6px;background:var(--ink);color:#fff;font-size:11px;padding:2px 7px;border-radius:999px;z-index:5}
+.stk{position:relative;width:100%;aspect-ratio:2/3;background:var(--sub);border-radius:8px}
+.stkL{position:absolute;width:72%;aspect-ratio:2/3;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.25);overflow:hidden;background:var(--line)}
+.stkL img{width:100%;height:100%;object-fit:cover;display:block}
+.serList{display:grid;gap:8px;margin-top:6px}
+.serRow{display:flex;gap:10px;align-items:center;text-align:left;min-height:64px;padding:6px 10px}
+.thumbS{width:44px;aspect-ratio:2/3;flex:none}
+.cvT{width:100%;height:100%;background:var(--sub);border-radius:4px;overflow:hidden}
+.cvT img{width:100%;height:100%;object-fit:cover;display:block}
 </style>
 </head>
 <body>
@@ -933,22 +948,100 @@ $('v-plan').addEventListener('click', async e => {
 /* ---------- 책·영상 목록 ---------- */
 function renderItems(cat){
   const box = $('v-' + cat);
-  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}) || (a.created||0) - (b.created||0));
   box.innerHTML = `
-    <div class="row" style="margin-bottom:12px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${cat !== 'videos' ? '<button class="primary" data-iadd="1">바코드로 추가</button>' : ''}
       <button data-iadd="manual">직접 추가</button></div>
-    <div class="gridS">${list.map(x => `
-      <div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
-        <div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>
-        <div class="bdS">
-          <span class="tag">${esc(x.stage||'-')}</span>
-          <b>${esc(x.title||'')}</b>
-          ${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}
-        </div>
-      </div>`).join('') || '<p class="mini">아직 추가한 항목이 없어요.</p>'}</div>`;
-  hydrateCovers(box);
+    <input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}">
+    <div id="lst-${cat}" style="margin-top:12px"></div>`;
+  renderList(cat);
 }
+
+// 단계별 보기 / 검색 상태 (화면을 다시 그려도 유지)
+const listState = { kbook:{stage:null,q:''}, ebook:{stage:null,q:''}, videos:{stage:null,q:''}, math:{stage:null,q:''} };
+const seriesName = it => (it.series || '').replace(/[()]/g,'').replace(/#\s*\d+.*$/,'').trim();
+const seriesVol = it => { const m = (it.series || '').match(/#\s*(\d+)/); return m ? Number(m[1]) : 9999; };
+const stageCmp = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
+
+// 일일기록을 한 번 훑어서 항목별 읽음·시청 여부를 만들어요.
+function readIndex(){
+  const idx = {};
+  for (const ds of Object.keys(days)) for (const [k] of DAY_S) for (const en of matList(ds, k)) {
+    if (!en.ref) continue;
+    const o = idx[en.ref] ||= { any:false, done:false };
+    o.any = true; if (en.s === 'done') o.done = true;
+  }
+  return idx;
+}
+const isRead = (cat, id, idx) => { const o = idx[cat + ':' + id]; return !!o && (cat === 'videos' ? o.any : o.done); };
+
+// 같은 시리즈는 한 묶음으로, 나머지는 한 권씩
+function buildUnits(list){
+  const groups = new Map(), units = [];
+  for (const it of list) {
+    const sn = seriesName(it);
+    if (!sn) { units.push({ type:'item', item: it }); continue; }
+    if (!groups.has(sn)) { const u = { type:'series', name: sn, items: [] }; groups.set(sn, u); units.push(u); }
+    groups.get(sn).items.push(it);
+  }
+  for (const u of units) if (u.type === 'series') u.items.sort((a,b) => seriesVol(a) - seriesVol(b));
+  return units;
+}
+
+function unitCard(cat, u, idx){
+  if (u.type === 'item') {
+    const x = u.item, read = isRead(cat, x.id, idx);
+    return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
+      <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${read ? '<span class="doneMark" aria-label="읽음">✓</span>' : ''}</div>
+      <div class="bdS"><span class="tag">${esc(x.stage||'-')}</span><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
+    </div>`;
+  }
+  const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
+  return `<div class="bkS" data-series="${esc(u.name)}" role="button" tabindex="0">
+    <div class="coverWrap"><div class="stk">${[0,1,2].map(i => { const c = covers[i]; return c ? `<div class="stkL" style="left:${3 + (2-i)*12}%;top:${3 + (2-i)*8}%;z-index:${3-i}" data-cov="${esc(c.cover||'')}"></div>` : ''; }).join('')}</div><span class="serCount">${rd}/${n}</span></div>
+    <div class="bdS"><span class="tag">${esc(covers[0]?.stage||'-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>
+  </div>`;
+}
+
+function renderList(cat){
+  const st = listState[cat], out = $('lst-' + cat);
+  const list = Object.values(items[cat] || {}).sort((a,b) => stageCmp(a.stage||'-', b.stage||'-') || (a.created||0) - (b.created||0));
+  const idx = readIndex(), q = st.q.trim().toLowerCase();
+  if (q) {
+    const hit = list.filter(x => [x.title, x.stage, x.series, x.memo, x.author].join(' ').toLowerCase().includes(q));
+    out.innerHTML = hit.length
+      ? `<p class="mini">검색 결과 ${hit.length}개</p><div class="gridS">${buildUnits(hit).map(u => unitCard(cat, u, idx)).join('')}</div>`
+      : '<p class="mini">검색 결과가 없어요.</p>';
+  } else if (!st.stage) {
+    const counts = {};
+    for (const x of list) { const s = x.stage || '-'; counts[s] = (counts[s] || 0) + 1; }
+    const stages = Object.keys(counts).sort(stageCmp);
+    out.innerHTML = stages.length
+      ? `<div class="stageList">${stages.map(s => `<button class="stageBtn" data-stage="${esc(s)}"><b>${esc(s)}</b><span class="mini">${counts[s]}개</span></button>`).join('')}</div>`
+      : '<p class="mini">아직 추가한 항목이 없어요.</p>';
+  } else {
+    const hit = list.filter(x => (x.stage || '-') === st.stage);
+    out.innerHTML = `<div class="row" style="margin:6px 0 10px"><button class="sm" data-back="1">← 단계 목록</button><b>${esc(st.stage)}</b><span class="mini">${hit.length}개</span></div>
+      <div class="gridS">${buildUnits(hit).map(u => unitCard(cat, u, idx)).join('')}</div>`;
+  }
+  hydrateCovers(out);
+}
+
+function openSeries(cat, name){
+  const list = Object.values(items[cat] || {}).filter(x => seriesName(x) === name).sort((a,b) => seriesVol(a) - seriesVol(b));
+  const idx = readIndex();
+  openModal(`
+    <div class="row"><h3 class="grow">${esc(name)} <span class="mini">${list.length}권</span></h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="serList">${list.map(x => `<button class="serRow" data-open="${esc(x.id)}">
+      <div class="thumbS"><div class="cvT" data-cov="${esc(x.cover||'')}"></div></div>
+      <div class="grow"><b>${seriesVol(x) < 9999 ? seriesVol(x) + '권 · ' : ''}${esc(x.title||'')}</b><div class="mini">${esc(x.stage||'-')}</div></div>
+      ${isRead(cat, x.id, idx) ? '<span class="doneMark inline" aria-label="읽음">✓</span>' : ''}
+    </button>`).join('')}</div>`);
+  hydrateCovers($('mbox'));
+  $('mClose').onclick = closeModal;
+  for (const row of $('mbox').querySelectorAll('[data-open]')) row.onclick = () => openItemDetail(cat, row.dataset.open);
+}
+
 async function hydrateCovers(box){
   for (const el of box.querySelectorAll('[data-cov]')) {
     const u = await photoUrl(el.dataset.cov);
@@ -994,16 +1087,23 @@ function openItemDetail(cat, id){
 }
 
 ['kbook','ebook','videos','math'].forEach(cat => {
-  $('v-' + cat).addEventListener('click', e => {
-    const o = e.target.closest('[data-open]');
-    if (o) return openItemDetail(cat, o.dataset.open);
+  const sec = $('v-' + cat);
+  sec.addEventListener('input', e => {
+    if (e.target.dataset.q !== undefined) { listState[cat].q = e.target.value; renderList(cat); }
+  });
+  sec.addEventListener('click', e => {
+    const se = e.target.closest('[data-series]'); if (se) return openSeries(cat, se.dataset.series);
+    const o = e.target.closest('[data-open]'); if (o) return openItemDetail(cat, o.dataset.open);
+    const st = e.target.closest('[data-stage]'); if (st) { listState[cat].stage = st.dataset.stage; return renderList(cat); }
+    if (e.target.closest('[data-back]')) { listState[cat].stage = null; return renderList(cat); }
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.iadd === '1') return openBarcodeAdd(cat, () => { closeModal(); renderItems(cat); });
     if (b.dataset.iadd === 'manual') return openItemForm(cat, null);
   });
-  $('v-' + cat).addEventListener('keydown', e => {
+  sec.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
-    const o = e.target.closest('[data-open]'); if (o) openItemDetail(cat, o.dataset.open);
+    const o = e.target.closest('[data-open],[data-series]'); if (!o) return;
+    if (o.dataset.series !== undefined) openSeries(cat, o.dataset.series); else openItemDetail(cat, o.dataset.open);
   });
 });
 
