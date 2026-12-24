@@ -141,6 +141,10 @@ tr.tot td{background:var(--sub);font-weight:700}
 .stageBtn.on b{color:var(--pink)}
 .entTop{display:flex;gap:10px;align-items:flex-start}
 .entCov{width:44px;height:62px;object-fit:cover;border-radius:4px;flex:none;background:var(--sub)}
+.bingoGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.bingoCell{position:relative;aspect-ratio:1/1;min-height:0;padding:4px;display:flex;align-items:center;justify-content:center;text-align:center;background:#fff8d9;border:1px solid #f0e2a0;border-radius:8px;overflow:hidden;font-size:13px;line-height:1.3}
+.bingoCell img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.bingoTxt{position:relative;z-index:1;background:rgba(255,255,255,.78);border-radius:4px;padding:2px 4px;word-break:keep-all}
 </style>
 </head>
 <body>
@@ -167,7 +171,8 @@ tr.tot td{background:var(--sub);font-weight:700}
   <div id="subnav" class="subnav" hidden></div>
   <section id="v-home" hidden></section>
   <section id="v-day" hidden></section>
-  <section id="v-stamp" hidden></section>
+  <section id="v-bingo" hidden></section>
+  <section id="v-ebook1000" hidden></section>
   <section id="v-mom" hidden></section>
   <section id="v-kbook" hidden></section>
   <section id="v-ebook" hidden></section>
@@ -452,7 +457,7 @@ $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeMo
 // 6개 메뉴와 각 메뉴 안의 하위 화면
 const MENU = {
   day:      { subs: [['day','일일기록']] },
-  stamp:    { subs: [['stamp','도장깨기']] },
+  stamp:    { subs: [['bingo','위클리 빙고'],['ebook1000','영어책 천 권']] },
   mom:      { subs: [['mom','엄마공간']] },
   book:     { subs: [['kbook','한글책'],['ebook','영어책'],['videos','영어영상'],['math','수학문제집']] },
   stat:     { subs: [['week','주간'],['month','월별'],['plan','계획']] },
@@ -475,7 +480,7 @@ function render(){
   if (!me || !loaded) return;
   ({ home: renderHome, day: renderDay, week: renderWeek, month: renderMonth, plan: renderPlan,
      kbook: () => renderItems('kbook'), ebook: () => renderItems('ebook'), videos: () => renderItems('videos'),
-     math: () => renderItems('math'), stamp: () => renderSoon('v-stamp', '도장깨기'), mom: () => renderSoon('v-mom', '엄마공간'),
+     math: () => renderItems('math'), bingo: renderBingo, ebook1000: renderThousand, mom: () => renderSoon('v-mom', '엄마공간'),
      settings: renderSettings }[view] || renderDay)();
 }
 function renderSoon(id, title){
@@ -1258,6 +1263,132 @@ function openItemForm(cat, it){
     else $('fMsg').textContent = '';
   };
 }
+
+/* ---------- 도장깨기: 위클리 빙고 / 영어책 천 권 읽기 ---------- */
+// 설정 저장소(settings 테이블)에 함께 저장해요. 소유자만 읽고 쓸 수 있어요.
+async function getSetting(key){
+  const { data, error } = await sb.from('settings').select('data').eq('key', key).maybeSingle();
+  if (error) throw error;
+  return data?.data || null;
+}
+async function putSetting(key, data){
+  const { error } = await sb.from('settings').upsert({ key, data, updated_at: new Date().toISOString() });
+  if (error) { alert('저장하지 못했어요: ' + error.message); return false; }
+  return true;
+}
+// 화면 안의 사진(data-src, data-cov)을 불러와요.
+async function hydrateSrc(root){
+  for (const img of root.querySelectorAll('img[data-src]')) { const u = await photoUrl(img.dataset.src); if (u) img.src = u; }
+  for (const img of root.querySelectorAll('img[data-cov]')) { const u = await photoUrl(img.dataset.cov); if (u) { img.src = u; img.hidden = false; } }
+}
+
+// 위클리 빙고 (4×4)
+const BINGO_N = 16;
+let bingoData = null;
+function bingoCells(){
+  return Array.from({ length: BINGO_N }, (_, i) => (bingoData?.cells || [])[i] || { text: '', img: '' });
+}
+async function renderBingo(){
+  const box = $('v-bingo');
+  box.innerHTML = `<div class="card"><h2 style="margin:0 0 4px;font-size:19px">한글책 위클리 빙고</h2>
+    <p class="mini" style="margin:0 0 10px">칸을 누르면 내용과 사진을 넣을 수 있어요.</p>
+    <div class="bingoGrid">${Array.from({ length: BINGO_N }, (_, i) => `<div class="mini" style="padding:10px">불러오는 중</div>`).join('')}</div></div>`;
+  bingoData = (await getSetting('bingo')) || {};
+  box.querySelector('.bingoGrid').innerHTML = bingoCells().map((c, i) => `
+    <button type="button" class="bingoCell" data-bc="${i}">
+      ${c.img ? `<img data-src="${esc(c.img)}" alt="">` : ''}
+      <span class="bingoTxt">${esc(c.text || '')}</span>
+    </button>`).join('');
+  hydrateSrc(box);
+}
+function openBingoCell(i){
+  const c = bingoCells()[i];
+  let pending = null, removed = false;
+  openModal(`
+    <div class="row"><h3 class="grow">${i + 1}번 칸</h3><button class="sm" id="mClose">닫기</button></div>
+    <label>내용<textarea id="bcText" maxlength="200" placeholder="예: 동물이 나오는 책">${esc(c.text || '')}</textarea></label>
+    <div class="sub" style="margin:4px 0 0">사진</div>
+    <div class="coverPick">
+      <div class="cvD" id="bcPrev">${c.img ? `<img data-src="${esc(c.img)}" alt="">` : '사진 없음'}</div>
+      <div class="grow" style="display:grid;gap:8px">
+        <div class="pasteZone" id="bcPaste" contenteditable="true" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
+        <label class="fileLbl">파일에서 고르기<input type="file" accept="image/*" id="bcFile"></label>
+        <button type="button" class="sm" id="bcNoImg">사진 빼기</button>
+      </div>
+    </div>
+    <div class="row"><button class="primary" id="bcSave">저장</button><span class="mini" id="bcMsg"></span></div>`);
+  hydrateSrc($('mbox'));
+  $('mClose').onclick = closeModal;
+  const setPending = f => { pending = f; removed = false; $('bcPrev').innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`; $('bcMsg').textContent = '사진을 골랐어요. 저장을 누르면 올라가요.'; };
+  $('bcFile').onchange = e => { const f = e.target.files[0]; if (f) setPending(f); };
+  $('bcPaste').addEventListener('paste', e => {
+    const f = [...(e.clipboardData?.items || [])].filter(x => x.type.startsWith('image/')).map(x => x.getAsFile()).filter(Boolean)[0];
+    if (!f) return;
+    e.preventDefault(); $('bcPaste').innerHTML = ''; setPending(f);
+  });
+  $('bcNoImg').onclick = () => { pending = null; removed = true; $('bcPrev').textContent = '사진 없음'; $('bcMsg').textContent = '저장을 누르면 사진이 빠져요.'; };
+  $('bcSave').onclick = async () => {
+    $('bcMsg').textContent = '저장 중…';
+    let img = removed ? '' : c.img;
+    try { if (pending) img = await uploadPhoto(pending); } catch (err) { $('bcMsg').textContent = '사진을 올리지 못했어요: ' + err.message; return; }
+    const cells = bingoCells();
+    cells[i] = { text: $('bcText').value.trim(), img };
+    bingoData = { ...(bingoData || {}), cells };
+    if (await putSetting('bingo', bingoData)) { closeModal(); renderBingo(); }
+    else $('bcMsg').textContent = '';
+  };
+}
+$('v-bingo').addEventListener('click', e => {
+  const b = e.target.closest('[data-bc]'); if (b) openBingoCell(Number(b.dataset.bc));
+});
+
+// 영어책 천 권 읽기: 목표 권수와 기간을 정하면, 일일기록의 영어책 완독 기록을 세어요.
+let thousandCfg = null;
+const dayDiff = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
+async function renderThousand(){
+  const box = $('v-ebook1000');
+  box.innerHTML = `<div class="card"><p class="mini">불러오는 중…</p></div>`;
+  thousandCfg = (await getSetting('ebook1000')) || {};
+  const goal = num(thousandCfg.goal) || 1000;
+  const start = thousandCfg.start || iso(today());
+  const end = thousandCfg.end || iso(addD(today(), 364));
+  const books = [];
+  for (const ds of Object.keys(days).sort()) {
+    if (ds < start || ds > end) continue;
+    for (const en of matList(ds, 'e')) if (en.s === 'done') books.push({ ...en, ds });
+  }
+  const n = books.length, pctDone = pct(n, goal);
+  const todayS = iso(today());
+  const daysLeft = todayS > end ? 0 : dayDiff(todayS, end) + 1;
+  const remain = Math.max(0, goal - n);
+  const perDay = daysLeft ? (remain / daysLeft) : 0;
+  const stars = v => v ? '★'.repeat(v) + '☆'.repeat(5 - v) : '-';
+  box.innerHTML = `
+    <div class="card">
+      <h2 style="margin:0 0 8px;font-size:19px">영어책 천 권 읽기</h2>
+      <div class="row">
+        <label class="grow">목표 권수<input id="thGoal" type="number" min="1" value="${goal}"></label>
+        <label class="grow">시작일<input id="thStart" type="date" value="${start}"></label>
+        <label class="grow">끝일<input id="thEnd" type="date" value="${end}"></label>
+        <button class="primary" id="thSave">저장</button>
+      </div>
+      <p class="msg" id="thMsg"></p>
+      <div class="meter" style="height:26px;margin-top:10px"><i style="width:${Math.min(pctDone, 100)}%"></i><span>${n} / ${goal}권 (${pctDone}%)</span></div>
+      <p class="mini" style="margin:8px 0 0">남은 권수 <b style="color:var(--ink)">${remain}</b>권${daysLeft ? ` · 남은 ${daysLeft}일 동안 하루 ${perDay.toFixed(1)}권` : ' · 기간이 지났어요'}</p>
+    </div>
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권</h3>
+      ${books.length ? `<div class="tbl"><table><tr><th>날짜</th><th>책</th><th>평점</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.ds}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}</td><td>${stars(b.sc)}</td></tr>`).join('')}</table></div>`
+        : '<p class="mini">이 기간에 일일기록에서 "다 읽음"으로 기록한 영어책이 없어요.</p>'}
+    </div>`;
+}
+$('v-ebook1000').addEventListener('click', async e => {
+  if (e.target.id !== 'thSave') return;
+  const goal = num($('thGoal').value), start = $('thStart').value, end = $('thEnd').value;
+  if (!goal || !start || !end) { $('thMsg').textContent = '목표 권수와 기간을 입력해 주세요.'; return; }
+  if (start > end) { $('thMsg').textContent = '끝일이 시작일보다 빨라요.'; return; }
+  if (await putSetting('ebook1000', { goal, start, end })) renderThousand();
+});
 
 /* ---------- 설정: 아티팩트 기록 가져오기 ---------- */
 function renderSettings(){
