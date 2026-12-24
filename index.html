@@ -139,6 +139,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .cvT img{width:100%;height:100%;object-fit:cover;display:block}
 .stageBtn.on{background:var(--pinkbg);border-color:var(--pink)}
 .stageBtn.on b{color:var(--pink)}
+.entTop{display:flex;gap:10px;align-items:flex-start}
+.entCov{width:44px;height:62px;object-fit:cover;border-radius:4px;flex:none;background:var(--sub)}
 </style>
 </head>
 <body>
@@ -344,6 +346,37 @@ async function readIsbnByOcr(fileOrBlob){
   return extractIsbn(data.text);
 }
 
+// 잠수네 캡처 읽기: 한글·영어 글자 인식 (처음 한 번만 준비해요)
+let textWorkerP = null;
+function getTextWorker(){
+  if (!textWorkerP) textWorkerP = (async () => {
+    const T = await loadTesseract();
+    return await T.createWorker(['kor','eng']);
+  })().catch(err => { textWorkerP = null; throw err; });
+  return textWorkerP;
+}
+// 캡처 글자에서 단계·제목·글쓴이·쪽수·시리즈·메모(오더블, 유튜브 등)를 찾아요.
+function parseJsn(text){
+  const lines = String(text || '').split(/\n/).map(l => l.trim()).filter(Boolean);
+  const all = lines.join('\n'), out = {};
+  const st = all.match(/\[?\s*(J[A-Z]{0,2}\s?\d{1,2})\s*\]?/);
+  if (st) out.stage = st[1].replace(/\s/g, '');
+  const pg = all.match(/(\d{1,4})\s*쪽/); if (pg) out.pages = pg[1];
+  const sr = all.match(/\(([^()]*#\s*\d+[^()]*)\)/); if (sr) out.series = '(' + sr[1].trim() + ')';
+  const au = lines.find(l => /(글|지음|그림|옮김)(\s|$|\/)/.test(l) && !/^\[/.test(l));
+  if (au) out.author = au.split('|')[0].replace(/\s*(글|그림|지음|옮김|편)(?=\s|$|\/)/g, '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, ' / ').replace(/^[\s/]+|[\s/]+$/g, '').trim();
+  const tl = lines.find(l => /J[A-Z]{0,2}\s?\d/.test(l)) || '';
+  let t = tl.replace(/\[?\s*J[A-Z]{0,2}\s?\d{1,2}\s*\]?/, '').replace(/\([^()]*\)/g, '').trim();
+  const eng = t.search(/[A-Za-z]/);
+  if (eng > 0) t = t.slice(eng);
+  else t = t.replace(/^[\s\-–]+/, '').replace(/^[가-힣·\/]+\s+/, '');
+  t = t.replace(/\d+\s*쪽.*$/, '');
+  if (t) out.title = t.replace(/\s+/g, ' ').trim();
+  const tags = ['오더블', '유튜브', '오디오북'].filter(w => all.includes(w));
+  if (tags.length) out.memo = tags.join(', ');
+  return out;
+}
+
 /* ---------- 도서 정보 조회 ---------- */
 // 국립중앙도서관 인증키: Supabase settings 테이블(key='nl_cert_key')에서 읽어요. 소유자만 읽을 수 있어요.
 let nlKey = null;
@@ -470,7 +503,7 @@ const TIMER_MIN = [5,10,15,30,60];
 // 과목별 자료 목록(책나무) 연결: 흘려듣기 → 영어영상, 집중듣기·영어책 → 영어책, 한글책 → 한글책, 수학 → 수학문제집
 const SRC = { l:'videos', f:'ebook', e:'ebook', k:'kbook', m:'math' };
 const SRC_NAME = { videos:'영어영상', ebook:'영어책', kbook:'한글책', math:'수학문제집' };
-const STATUS_KEYS = ['f','e','k','m'];          // 읽는 중/완독 + 쪽수를 입력하는 과목
+const STATUS_KEYS = ['f','e','k'];          // 읽는 중/완독 + 쪽수를 입력하는 과목
 let calMonth = null, dirty = false;
 
 const starsHtml = (sg, v) => { v = Number(v)||0; return `<div class="stars" data-sg="${esc(sg)}" data-v="${v}">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" class="${n <= v ? 'on' : ''}">${n}</button>`).join('')}</div>`; };
@@ -525,15 +558,21 @@ function picsHtml(ds, k){
 
 // 자료(책·영상·문제집) 한 줄
 function entryHtml(k, en){
-  const withStatus = STATUS_KEYS.includes(k), withPages = k !== 'l';
+  const withStatus = STATUS_KEYS.includes(k), withPages = ['e','k','f'].includes(k), withRating = k !== 'm';
+  const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
   return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
-    <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
-    <div class="row" style="margin-top:6px">
-      ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
-      ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="현재" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
+    <div class="entTop">
+      <img data-cov="${esc(it?.cover || '')}" alt="" class="entCov" hidden>
+      <div class="grow">
+        <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+        ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
+          ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
+          ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="현재" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
+        </div>` : ''}
+        ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`esc:${en.id}`, en.sc)}</div>` : ''}
+        <textarea data-entmemo rows="2" placeholder="메모" style="margin-top:6px">${esc(en.memo||'')}</textarea>
+      </div>
     </div>
-    <div class="row" style="margin-top:6px"><span class="mini">평점</span>${starsHtml(`esc:${en.id}`, en.sc)}</div>
-    <textarea data-entmemo rows="2" placeholder="메모" style="margin-top:6px">${esc(en.memo||'')}</textarea>
   </div>`;
 }
 
@@ -547,7 +586,6 @@ function subjCard(ds, k, n, d){
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
     </div>
     <div class="row timers" style="margin-top:6px">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</div>
-    ${RATE_KEYS.includes(k) ? `<div class="row" style="margin-top:6px"><span class="mini">과목 평점</span>${starsHtml(`sc:${k}`, (d.sc||{})[k])}</div>` : ''}
     ${SRC[k] ? `<div class="sub">${k === 'l' ? '영상' : k === 'm' ? '문제집' : '책'} 기록</div>
       <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
       <div class="entries">${entries || '<p class="mini">아직 추가한 자료가 없어요.</p>'}</div>` : ''}
@@ -633,9 +671,12 @@ async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
 }
 async function addEntry(ds, k, ent){
+  // 같은 자료를 예전에 기록했다면 가장 최근 평점을 그대로 가져와요.
+  let sc = 0;
+  if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'reading', pg: 0, tot: 0, sc: 0, memo: '' }] };
+    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'reading', pg: 0, tot: 0, sc, memo: '' }] };
     return r;
   });
 }
@@ -1003,22 +1044,34 @@ function unitCard(cat, u, idx){
     const x = u.item, read = isRead(cat, x.id, idx);
     return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
       <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${read ? '<span class="doneMark" aria-label="읽음">✓</span>' : ''}</div>
-      <div class="bdS"><span class="tag">${esc(x.stage||'-')}</span><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
+      <div class="bdS"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
     </div>`;
   }
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
   return `<div class="bkS" data-series="${esc(u.name)}" role="button" tabindex="0">
     <div class="coverWrap"><div class="stk">${[0,1,2].map(i => { const c = covers[i]; return c ? `<div class="stkL" style="left:${3 + (2-i)*12}%;top:${3 + (2-i)*8}%;z-index:${3-i}" data-cov="${esc(c.cover||'')}"></div>` : ''; }).join('')}</div><span class="serCount">${rd}/${n}</span></div>
-    <div class="bdS"><span class="tag">${esc(covers[0]?.stage||'-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>
+    <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>
   </div>`;
 }
 
+// 시리즈 권들의 단계가 다르면 가장 많은 단계 한 곳에만 표시해요.
+function stageMap(list){
+  const count = {};
+  for (const x of list) { const sn = seriesName(x); if (!sn) continue; const c = (count[sn] ||= {}); const s = x.stage || '-'; c[s] = (c[s] || 0) + 1; }
+  const major = {};
+  for (const sn in count) major[sn] = Object.entries(count[sn]).sort((a,b) => b[1] - a[1] || stageCmp(a[0], b[0]))[0][0];
+  const m = new Map();
+  for (const x of list) { const sn = seriesName(x); m.set(x.id, sn ? major[sn] : (x.stage || '-')); }
+  return m;
+}
+let curEff = null;
 function renderList(cat){
   const st = listState[cat], out = $('lst-' + cat);
   const list = Object.values(items[cat] || {}).sort((a,b) => stageCmp(a.stage||'-', b.stage||'-') || (a.created||0) - (b.created||0));
   const idx = readIndex(), q = st.q.trim().toLowerCase();
+  const eff = stageMap(list); curEff = eff;
   const counts = {};
-  for (const x of list) { const s = x.stage || '-'; counts[s] = (counts[s] || 0) + 1; }
+  for (const x of list) { const s = eff.get(x.id); counts[s] = (counts[s] || 0) + 1; }
   const stages = Object.keys(counts).sort(stageCmp);
   const stageRow = stages.length
     ? `<div class="stageList">${stages.map(s => `<button class="stageBtn${st.stage === s ? ' on' : ''}" data-stage="${esc(s)}" aria-pressed="${st.stage === s}"><b>${esc(s)}</b><span class="mini">${counts[s]}개</span></button>`).join('')}</div>`
@@ -1032,7 +1085,7 @@ function renderList(cat){
   } else if (!st.stage) {
     body = list.length ? '<p class="mini" style="margin:12px 0 0">단계를 누르면 그 단계의 목록이 나와요.</p>' : '<p class="mini">아직 추가한 항목이 없어요.</p>';
   } else {
-    const hit = list.filter(x => (x.stage || '-') === st.stage);
+    const hit = list.filter(x => eff.get(x.id) === st.stage);
     body = `<p class="mini" style="margin:12px 0 8px"><b>${esc(st.stage)}</b> · ${hit.length}개</p><div class="gridS">${buildUnits(hit).map(u => unitCard(cat, u, idx)).join('')}</div>`;
   }
   out.innerHTML = stageRow + body;
@@ -1160,6 +1213,8 @@ function openItemForm(cat, it){
         <label class="fileLbl">파일에서 고르기<input type="file" accept="image/*" id="fCover"></label>
       </div>
     </div>
+    <div class="sub" style="margin:4px 0 0">잠수네 자료 추가</div>
+    <div class="pasteZone" id="fJsn" contenteditable="true" data-ph="잠수네 캡처를 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요. 단계·제목·글쓴이·쪽수·시리즈·메모를 채워요"></div>
     <div class="row"><button class="primary" id="fSave">저장</button><span class="mini" id="fMsg"></span></div>`);
   $('mClose').onclick = closeModal;
   hydrateCovers($('mbox'));
@@ -1174,6 +1229,21 @@ function openItemForm(cat, it){
     const f = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0];
     if (!f) return;
     e.preventDefault(); $('fPaste').innerHTML = ''; preview(f);
+  });
+  $('fJsn').addEventListener('paste', async e => {
+    const f = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0];
+    if (!f) return;
+    e.preventDefault(); $('fJsn').innerHTML = '';
+    $('fMsg').textContent = '캡처를 읽는 중이에요… (처음에는 조금 걸려요)';
+    try {
+      const w = await getTextWorker();
+      const { data } = await w.recognize(f);
+      const d = parseJsn(data.text);
+      for (const [id, key] of [['fStage','stage'],['fTitle','title'],['fAuthor','author'],['fPages','pages'],['fSeries','series'],['fMemo','memo']]) {
+        if (d[key] && $(id)) $(id).value = d[key];
+      }
+      $('fMsg').textContent = d.title ? '캡처에서 채웠어요. 확인하고 저장해 주세요.' : '글자를 충분히 찾지 못했어요. 캡처를 더 선명하게 다시 붙여넣거나 직접 입력해 주세요.';
+    } catch (err) { $('fMsg').textContent = '캡처를 읽지 못했어요: ' + (err.message || err); }
   });
   $('fSave').onclick = async () => {
     const title = $('fTitle').value.trim();
