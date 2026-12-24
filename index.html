@@ -1810,16 +1810,17 @@ function parsePdfEvents(events, fileName){
     if (ev.t === 'i') { if (cur && !memoMode) subj[cur].covers.push(ev.blob); continue; }
     const line = ev.text.replace(/\s+/g, ' ').trim();
     if (!line) continue;
-    if (/MEMO/i.test(line)) { memoMode = true; cur = null; continue; }
+    if (/공개\s*MEMO/i.test(line) || /^\W*MEMO\W*$/i.test(line) || /^공개\W*$/.test(line)) { memoMode = true; cur = null; continue; }
     if (memoMode) {
       if (/※|작성일/.test(line)) { memoMode = false; continue; }
       if (!/^top$/i.test(line)) memo.push(line);
       continue;
     }
-    const hdr = PDF_SUBJ.find(([, n]) => line.includes(n) && !line.includes('[') && /\d+\s*(시간|분)/.test(line));
+    const compact = line.replace(/\s/g, '');
+    const hdr = PDF_SUBJ.find(([, n]) => compact.includes(n.replace(/\s/g, '')) && !line.includes('[') && /\d+(시간|분)/.test(compact));
     if (hdr) {
       cur = hdr[0];
-      const h = line.match(/(\d+)\s*시간/), m = line.match(/(\d+)\s*분/), c = line.match(/총\s*(\d+)\s*권/);
+      const h = compact.match(/(\d+)시간/), m = compact.match(/(\d+)분/), c = compact.match(/총(\d+)권/);
       subj[cur].min = (h ? +h[1] : 0) * 60 + (m ? +m[1] : 0);
       subj[cur].cnt = c ? Number(c[1]) : 0;
       continue;
@@ -1827,8 +1828,9 @@ function parsePdfEvents(events, fileName){
     if (/※|작성일|총\s*시간|총시간|총\s*\d+\s*권/.test(line)) { cur = null; continue; }
     const it = line.match(/^\[[^\]]*\]\s*(.+)$/);
     if (it && cur) {
-      const r = it[1].match(/(\d)\s*점\s*$/);
-      const title = it[1].replace(/\s*\d\s*점\s*$/, '').trim();
+      const body = it[1];
+      const r = body.match(/(\d)\s*점\s*$/) || body.match(/[|｜]\s*(\d)\s*[|｜]?\s*$/);
+      const title = body.replace(/\s*\d\s*점\s*$/, '').replace(/\s*[|｜]\s*\d?\s*[|｜]?\s*$/, '').replace(/[|｜]+\s*$/, '').trim();
       if (title) subj[cur].lines.push({ title, rating: r ? Number(r[1]) : 0, cover: null });
     }
   }
