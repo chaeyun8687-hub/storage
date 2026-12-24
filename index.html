@@ -161,6 +161,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bsSums{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
 .bsSum{background:#fff8d9;border:1px solid #f0e2a0;border-radius:10px;padding:8px;display:grid;gap:2px}
 .bsBar{display:grid;grid-template-columns:3em minmax(0,1fr) 2em;gap:8px;align-items:center;margin-top:4px}
+.pdCovs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.pdCovs img{width:56px;height:78px;object-fit:cover;border-radius:4px;background:var(--sub)}
 </style>
 </head>
 <body>
@@ -585,7 +587,7 @@ function entryHtml(k, en){
   const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
   return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
     <div class="entTop">
-      <img data-cov="${esc(it?.cover || '')}" alt="" class="entCov" hidden>
+      <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
         <div class="entHead"><b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
@@ -603,7 +605,7 @@ function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en)).join('');
   return `<article class="card" data-k="${k}">
-    <div class="subjHead"><b>${n}</b><span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
+    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}<span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
@@ -1721,43 +1723,93 @@ $('v-bookstat').addEventListener('click', e => {
 });
 
 /* ---------- PDF로 일일기록 가져오기 (잠수네 학습노트) ---------- */
-// 글자 인식(OCR)으로 날짜·과목별 시간·자료·공개 MEMO를 읽고, 미리보기에서 고친 뒤 그 날짜에만 저장해요.
+// 글자 인식(OCR)으로 날짜·과목별 시간·자료·공개 MEMO·총 권수를 읽고, 표지는 PDF 안의 그림을 잘라 가져와요.
+// 미리보기에서 고친 뒤 저장하면 그 날짜에만 반영해요.
 const PDF_SUBJ = [['l','흘려듣기','videos'],['f','집중듣기','ebook'],['e','영어책읽기','ebook'],['k','한글책읽기','kbook'],['m','수학','math']];
 let pdfjsP = null, pdfDraft = null;
 const loadPdfJs = () => pdfjsP ||= import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs').then(m => {
   m.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
   return m;
 });
-async function pdfText(file, onProgress){
+// 페이지 안의 그림 자리(화면 좌표)를 찾아요. 작은 아이콘은 뺍니다.
+async function pdfPageBoxes(page, vp, pdfjs){
+  const { OPS, Util } = pdfjs;
+  const ops = await page.getOperatorList();
+  const stack = [], boxes = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i], args = ops.argsArray[i];
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === OPS.transform) ctm = Util.transform(ctm, args);
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
+      const m = Util.transform(vp.transform, ctm);
+      const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(p => Util.applyTransform(p, m));
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      boxes.push({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+    }
+  }
+  return boxes.filter(b => b.x1 - b.x0 > 60 && b.y1 - b.y0 > 60);
+}
+function cropBlob(cv, b){
+  return new Promise(res => {
+    const x = Math.max(0, Math.floor(b.x0)), y = Math.max(0, Math.floor(b.y0));
+    const w = Math.max(1, Math.min(cv.width - x, Math.ceil(b.x1 - b.x0)));
+    const h = Math.max(1, Math.min(cv.height - y, Math.ceil(b.y1 - b.y0)));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
+    c.toBlob(bl => res(bl), 'image/jpeg', 0.85);
+  });
+}
+// 페이지마다 글자 줄(y 위치)과 그림(표지)을 위에서 아래 순서로 모아요.
+async function pdfExtract(file, onProgress){
   const pdfjs = await loadPdfJs();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
   const worker = await getTextWorker();
-  const pages = [];
+  const events = [];
   for (let p = 1; p <= doc.numPages; p++) {
-    onProgress(`${p}쪽 글자를 읽는 중이에요 (전체 ${doc.numPages}쪽)…`);
+    onProgress(`${p}쪽을 읽는 중이에요 (전체 ${doc.numPages}쪽)…`);
     const page = await doc.getPage(p);
     const vp = page.getViewport({ scale: 2.2 });
     const cv = document.createElement('canvas');
     cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const boxes = await pdfPageBoxes(page, vp, pdfjs);
     const { data } = await worker.recognize(cv);
-    pages.push(data.text);
+    const raw = data.lines?.length ? data.lines.map(l => ({ text: l.text, bb: l.bbox }))
+                                   : data.text.split('\n').map(t => ({ text: t, bb: null }));
+    const pageEv = [];
+    for (const l of raw) {
+      if (!l.text || !l.text.trim()) continue;
+      if (l.bb) {
+        const cx = (l.bb.x0 + l.bb.x1) / 2, cy = (l.bb.y0 + l.bb.y1) / 2;
+        // 표지 그림 안의 글자는 제목이 아니므로 뺍니다.
+        if (boxes.some(b => cx >= b.x0 && cx <= b.x1 && cy >= b.y0 && cy <= b.y1)) continue;
+        pageEv.push({ t: 't', y: l.bb.y0, text: l.text });
+      } else pageEv.push({ t: 't', y: pageEv.length, text: l.text });
+    }
+    for (const b of boxes) pageEv.push({ t: 'i', y: b.y0, blob: await cropBlob(cv, b) });
+    pageEv.sort((a, b) => a.y - b.y);
+    events.push(...pageEv);
   }
-  return pages.join('\n');
+  return events;
 }
-function parsePdfText(text, fileName){
-  const lines = text.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const full = lines.join('\n');
+function parsePdfEvents(events, fileName){
+  const full = events.filter(e => e.t === 't').map(e => e.text).join('\n');
   let ds = '';
   const dm = full.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/) || full.match(/(\d{4})[-.](\d{1,2})[-.](\d{1,2})/);
   const fm = String(fileName).match(/(\d{4})(\d{2})(\d{2})/);
   if (dm) ds = `${dm[1]}-${pad(+dm[2])}-${pad(+dm[3])}`;
   else if (fm) ds = `${fm[1]}-${fm[2]}-${fm[3]}`;
   const subj = {};
-  for (const [k] of PDF_SUBJ) subj[k] = { min: 0, lines: [] };
+  for (const [k] of PDF_SUBJ) subj[k] = { min: 0, cnt: 0, lines: [], covers: [] };
   const memo = [];
   let cur = null, memoMode = false;
-  for (const line of lines) {
+  for (const ev of events) {
+    if (ev.t === 'i') { if (cur && !memoMode) subj[cur].covers.push(ev.blob); continue; }
+    const line = ev.text.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
     if (/MEMO/i.test(line)) { memoMode = true; cur = null; continue; }
     if (memoMode) {
       if (/※|작성일/.test(line)) { memoMode = false; continue; }
@@ -1767,8 +1819,9 @@ function parsePdfText(text, fileName){
     const hdr = PDF_SUBJ.find(([, n]) => line.includes(n) && !line.includes('[') && /\d+\s*(시간|분)/.test(line));
     if (hdr) {
       cur = hdr[0];
-      const h = line.match(/(\d+)\s*시간/), m = line.match(/(\d+)\s*분/);
+      const h = line.match(/(\d+)\s*시간/), m = line.match(/(\d+)\s*분/), c = line.match(/총\s*(\d+)\s*권/);
       subj[cur].min = (h ? +h[1] : 0) * 60 + (m ? +m[1] : 0);
+      subj[cur].cnt = c ? Number(c[1]) : 0;
       continue;
     }
     if (/※|작성일|총\s*시간|총시간|총\s*\d+\s*권/.test(line)) { cur = null; continue; }
@@ -1776,9 +1829,11 @@ function parsePdfText(text, fileName){
     if (it && cur) {
       const r = it[1].match(/(\d)\s*점\s*$/);
       const title = it[1].replace(/\s*\d\s*점\s*$/, '').trim();
-      if (title) subj[cur].lines.push({ title, rating: r ? Number(r[1]) : 0 });
+      if (title) subj[cur].lines.push({ title, rating: r ? Number(r[1]) : 0, cover: null });
     }
   }
+  // 글자 줄과 표지 그림은 같은 순서로 짝지어요.
+  for (const [k] of PDF_SUBJ) subj[k].lines.forEach((l, i) => { l.cover = subj[k].covers[i] || null; });
   return { ds, subj, memo: memo.join('\n') };
 }
 const normT = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
@@ -1800,13 +1855,15 @@ function showPdfPreview(){
       return `<div class="card pdSub">
         <div class="row"><b class="grow">${n}</b>
           <input type="number" min="0" data-pdh="${k}" value="${Math.floor(v.min / 60) || ''}" style="width:4.5em"><span class="mini">시간</span>
-          <input type="number" min="0" max="59" data-pdm="${k}" value="${v.min % 60 || ''}" style="width:4.5em"><span class="mini">분</span></div>
+          <input type="number" min="0" max="59" data-pdm="${k}" value="${v.min % 60 || ''}" style="width:4.5em"><span class="mini">분</span>
+          <span class="mini">총</span><input type="number" min="0" data-pdc="${k}" value="${v.cnt || ''}" style="width:4.5em"><span class="mini">권</span></div>
+        ${v.covers.length ? `<div class="pdCovs">${v.covers.map(b => `<img src="${URL.createObjectURL(b)}" alt="">`).join('')}</div>` : ''}
         <textarea data-pdl="${k}" rows="${Math.max(3, v.lines.length + 1)}">${esc(v.lines.map(x => x.title + (x.rating ? ' | ' + x.rating : '')).join('\n'))}</textarea>
-        <p class="mini">한 줄에 한 권씩 "제목 | 평점"으로 적어요. 평점이 없으면 비워 두세요.</p>
+        <p class="mini">한 줄에 한 권씩 "제목 | 평점"으로 적어요. 위의 그림은 줄 순서대로 표지가 돼요.</p>
       </div>`;
     }).join('')}
     <label>메모 (공개 MEMO와 비공개 MEMO를 합친 내용)<textarea id="pdMemo" rows="5">${esc(d.memo)}</textarea></label>
-    <p class="mini" style="color:#b3261e">저장하면 이 날짜의 시간·자료·메모가 바뀌어요. 다른 날짜는 건드리지 않아요.</p>
+    <p class="mini" style="color:#b3261e">저장하면 이 날짜의 시간·자료·표지·메모가 바뀌어요. 다른 날짜는 건드리지 않아요.</p>
     <div class="row"><button class="primary" id="pdSave">이 날짜에 저장</button><span class="mini" id="pdMsg"></span></div>`;
 }
 $('v-settings').addEventListener('change', async e => {
@@ -1815,7 +1872,7 @@ $('v-settings').addEventListener('change', async e => {
   const msg = $('pdfMsg');
   $('pdfPrev').innerHTML = ''; pdfDraft = null;
   try {
-    pdfDraft = parsePdfText(await pdfText(f, t => { msg.textContent = t; }), f.name);
+    pdfDraft = parsePdfEvents(await pdfExtract(f, t => { msg.textContent = t; }), f.name);
     msg.textContent = pdfDraft.ds ? '읽었어요. 아래 내용을 확인하고 고쳐 주세요.' : '날짜를 찾지 못했어요. 날짜를 직접 골라 주세요.';
     showPdfPreview();
   } catch (err) {
@@ -1828,22 +1885,34 @@ $('v-settings').addEventListener('click', async e => {
   const ds = q('#pdDate').value, msg = q('#pdMsg');
   if (!ds) { msg.textContent = '날짜를 골라 주세요.'; return; }
   const old = rec(ds);
-  const mat = { ...(old.mat || {}) }, patch = {};
-  for (const [k, , cat] of PDF_SUBJ) {
-    patch[k] = num(q(`[data-pdh="${k}"]`).value) * 60 + Math.min(59, num(q(`[data-pdm="${k}"]`).value));
-    const lines = q(`[data-pdl="${k}"]`).value.split('\n').map(s => s.trim()).filter(Boolean);
-    mat[k] = lines.map(line => {
-      const r = line.match(/^(.*?)\s*\|\s*(\d)\s*$/);
-      const title = (r ? r[1] : line).trim();
-      const rating = r ? Number(r[2]) : 0;
-      const it = matchItem(cat, title);
-      return { id: uid(), ref: it ? `${cat}:${it.id}` : '', title: it ? it.title : title,
-               s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: rating, memo: '' };
-    });
+  const mat = { ...(old.mat || {}) }, patch = {}, bcnt = { ...(old.bcnt || {}) };
+  msg.textContent = '저장 중…';
+  try {
+    for (const [k, , cat] of PDF_SUBJ) {
+      patch[k] = num(q(`[data-pdh="${k}"]`).value) * 60 + Math.min(59, num(q(`[data-pdm="${k}"]`).value));
+      const c = num(q(`[data-pdc="${k}"]`).value);
+      if (c) bcnt[k] = c; else delete bcnt[k];
+      const lines = q(`[data-pdl="${k}"]`).value.split('\n').map(s => s.trim()).filter(Boolean);
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const r = lines[i].match(/^(.*?)\s*\|\s*(\d)\s*$/);
+        const title = (r ? r[1] : lines[i]).trim();
+        const rating = r ? Number(r[2]) : 0;
+        const it = matchItem(cat, title);
+        const blob = pdfDraft?.subj[k]?.lines[i]?.cover;
+        const cov = blob && !it?.cover ? await uploadPhoto(blob) : '';
+        out.push({ id: uid(), ref: it ? `${cat}:${it.id}` : '', title: it ? it.title : title,
+                   s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: rating, memo: '', cov });
+      }
+      mat[k] = out;
+    }
+  } catch (err) {
+    msg.textContent = '표지 사진을 올리지 못했어요: ' + err.message;
+    return;
   }
   patch.mat = mat;
+  patch.bcnt = bcnt;
   patch.n = { ...(old.n || {}), memo: q('#pdMemo').value.trim().slice(0, 2000) };
-  msg.textContent = '저장 중…';
   msg.textContent = (await saveDay(ds, patch)) ? `${ds} 기록을 저장했어요.` : '';
 });
 
