@@ -244,10 +244,10 @@ tr.tot td{background:var(--sub);font-weight:700}
 .anaT th{text-align:center;font-weight:500}
 .anaT td{text-align:right}
 .anaT .barCell{text-align:left;min-width:180px}
-.anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;overflow:hidden}
+.anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;overflow:visible}
 .anaT .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pink);border-radius:4px}
 .anaT .bar i.part{background:#c9c9c9}
-.anaT .bar i.over::after{content:'';position:absolute;right:0;top:0;bottom:0;width:12px;background:#e8457a;clip-path:polygon(0 0,100% 50%,0 100%)}
+.anaT .bar i.over::after{content:'';position:absolute;right:0;top:0;bottom:0;width:10px;background:#e8457a;clip-path:polygon(0 0,100% 50%,0 100%)}
 .anaT .barCell b{margin-left:6px;font-size:13px}
 .anaT tr.tot th,.anaT tr.tot td{font-weight:700;background:var(--sub)}
 .anaT tr.sub th,.anaT tr.sub td{background:#fff3f7}
@@ -904,10 +904,12 @@ function analysisHtml(ds){
   // Today: 달성률은 막대로 (100%를 넘으면 막대도 길어져요)
   const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(planOn(ds)[k])));
   const tPlan = planOf(ALL), tAct = sumK(ds, ALL);
-  // 막대: 100%는 고정된 위치(90%)에서 끝나고, 100%를 넘으면 그 뒤로 늘어나 150%에서 끝(화살표)까지 가요.
-  const B = 90;
-  const barW = p => p >= 100 ? B + (Math.min(p, 150) - 100) / 50 * (100 - B) : p / 100 * B;
-  const barCell = p => `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${barW(p).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
+  // 막대: 칸 전체가 100%. 100% 미만은 비율만큼 짧게, 100%를 넘으면 칸 끝을 살짝 넘어 화살표로 끝나요(최대 10px).
+  const barCell = p => {
+    const over = Math.min(Math.max(p - 100, 0), 50) * 0.2;
+    const w = p >= 100 ? `calc(100% + ${over.toFixed(1)}px)` : `${p}%`;
+    return `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${w}"></i></div><b>${p}%</b></td>`;
+  };
   const todayRows = DAY_S.map(([k,n], i) => {
     const pl = num(planOn(ds)[k]), ac = val(ds,k);
     return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i])}</tr>`;
