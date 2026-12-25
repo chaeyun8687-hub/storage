@@ -473,9 +473,11 @@ function parseJsn(text){
   t = t.replace(/[|·»«]+/g, ' ').replace(/^[\s\-–_]+|[\s\-–_]+$/g, '').replace(/\s+/g, ' ').trim();
   if (t) out.title = t;
   // 2) 글쓴이·쪽수: "Gemma Merino 글, 그림 | Macmillan | 32쪽"
-  const au = lines.find(l => /(글|그림|지음|옮김)(\s*,|\s|$)/.test(l) && !/[\[\]]/.test(l) && !HEAD_RE.test(l));
+  const SEP = /\s*[|ㅣ｜]\s*/;
+  const au = lines.find(l => SEP.test(l) && /(글|그림|지음|옮김|쪽)/.test(l) && !/[\[\]]/.test(l) && !HEAD_RE.test(l))
+    || lines.find(l => /(글|그림|지음|옮김)(\s*,|\s|$)/.test(l) && !/[\[\]]/.test(l) && !HEAD_RE.test(l));
   if (au) {
-    const parts = au.split('|').map(x => x.trim());
+    const parts = au.split(SEP).map(x => x.trim());
     const name = parts[0].replace(/[,\s]*(글|그림|지음|옮김|편|역)(?=[,\s]|$)/g, '')
       .replace(/[^\p{L}\p{N}\s.'\-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s,/.-]+|[\s,/.-]+$/g, '').trim();
     if (name) out.author = name;
@@ -534,7 +536,7 @@ async function readJsnFile(f){
     headBottom = Math.max(...band.map(l => l.y1));
   }
   // 4) 본문: 표지 오른쪽의 줄들 (표지 안의 글자는 제외)
-  const bodyLines = lines.filter(l => !band.includes(l) && l.x0 >= 0.2).map(l => l.text);
+  const bodyLines = lines.filter(l => !band.includes(l)).map(l => l.text);
   const out = parseJsn([headText, ...bodyLines, textB].filter(Boolean).join('\n'));
   // 5) 표지: 머리글 아래, 왼쪽 열을 잘라 표지 사진으로 준비
   const tx = Math.round(W * 0.22), sy = Math.round(H * (headBottom + 0.01));
