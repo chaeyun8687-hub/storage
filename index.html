@@ -167,7 +167,14 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dvCard{margin-top:10px;padding:12px 14px}
 .dvHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .dvHead span{color:var(--mute)}
-.dvList{margin:8px 0 0;padding-left:18px;line-height:1.9}
+.dvList{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}
+.dvRow{display:flex;gap:10px;align-items:center}
+.dvCov{width:40px;height:56px;border-radius:4px;background:var(--sub);flex:none;overflow:hidden;display:grid;place-items:center;font-size:11px;color:var(--mute)}
+.dvCov img{width:100%;height:100%;object-fit:cover;display:block}
+.dvTxt{min-width:0;line-height:1.5}
+.entName{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;text-align:left}
+.pRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.pRow .grow{min-width:0}
 .dvTitle{font-weight:500}
 .dvMemo{margin:8px 0 0;white-space:pre-wrap}
 .anaT th,.anaT td{border-right:1px solid #e6d9df}
@@ -254,6 +261,8 @@ let me = null;
 let days = {};                                   // 'YYYY-MM-DD' → 기록
 let items = { kbook:{}, ebook:{}, videos:{}, math:{} };   // 목록
 let plan = { l:60, f:40, e:60, k:60, m:60 };
+// 날짜별 계획: 그 날을 포함한 기간 계획이 있으면 그 계획, 없으면 기본 하루 계획
+const planOn = ds => { const per = (plan.periods || []).filter(p => p.start <= ds && ds <= p.end).pop(); return per ? per.plan || {} : plan; };
 let view = 'day', cur = new Date(), wk = null, yr = new Date().getFullYear();
 let loaded = false;
 
@@ -530,7 +539,7 @@ function renderSoon(id, title){
 /* ---------- 홈 ---------- */
 function renderHome(){
   const t = today(), ds = iso(t);
-  let tp = 0, td = 0; for (const [k] of S) { tp += num(plan[k]); td += val(ds,k); }
+  let tp = 0, td = 0; for (const [k] of S) { tp += num(planOn(ds)[k]); td += val(ds,k); }
   let wkSum = 0; for (let i = 0; i < 7; i++) wkSum += sumK(iso(addD(monday(t), i)), [...ENG, ...OTH]);
   $('v-home').innerHTML = `
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">${md(t)} (${DOW[t.getDay()]}) 오늘</h2>
@@ -624,7 +633,7 @@ function entryHtml(k, en, ds){
     <div class="entTop">
       <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
-        <div class="entHead">${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<b>${esc(en.title||'')}</b><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+        <div class="entHead"><div class="entName">${stg ? `<span class="tag">${esc(stg)}</span>` : ''}<b>${esc(en.title||'')}</b></div><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
         ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
           ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
@@ -641,7 +650,7 @@ function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
   return `<article class="card" data-k="${k}">
-    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}<span class="mini">계획 ${fmtHM(num(plan[k]))}</span></div>
+    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
@@ -659,20 +668,21 @@ function analysisHtml(ds){
   const t = parse(ds), mon = monday(t), days7 = [...Array(7)].map((_,i) => iso(addD(mon,i)));
   const DW7 = ['월','화','수','목','금','토','일'];
   const ENG2 = ['l','f','e'], OTH2 = ['k','m','x'], ALL = [...ENG2, ...OTH2];
-  const planOf = ks => ks.reduce((a,k) => a + num(plan[k]), 0);
+  const planOf = ks => ks.reduce((a,k) => a + num(planOn(ds)[k]), 0);
+  const planWeek = ks => days7.reduce((a,x) => a + ks.reduce((b,k) => b + num(planOn(x)[k]), 0), 0);
   // Today: 달성률은 막대로 (100%를 넘으면 막대도 길어져요)
-  const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(plan[k])));
+  const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(planOn(ds)[k])));
   const tPlan = planOf(ALL), tAct = sumK(ds, ALL);
   const scale = Math.max(100, ...todayPcts, pct(tAct, tPlan));
   const barCell = p => `<td class="barCell"><div class="bar"><i style="width:${(p/scale*100).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
   const todayRows = DAY_S.map(([k,n], i) => {
-    const pl = num(plan[k]), ac = val(ds,k);
+    const pl = num(planOn(ds)[k]), ac = val(ds,k);
     return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i])}</tr>`;
   }).join('') + `<tr class="tot"><th>합계</th><td>${fmtHM(tPlan)}</td><td>${fmtHM(tAct)}</td>${barCell(pct(tAct, tPlan))}</tr>`;
   // Weekly: 월~일 기록, 주간 합계, 일평균, 계획, 달성률
   const wRow = (n, ks, cls='') => {
     const days = days7.map(x => ks.reduce((a,k) => a + val(x,k), 0));
-    const week = days.reduce((a,v) => a + v, 0), pl = planOf(ks) * 7;
+    const week = days.reduce((a,v) => a + v, 0), pl = planWeek(ks);
     return `<tr class="${cls}"><th>${n}</th>${days.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td><b>${fmtHM(week)}</b></td><td>${fmtHM(Math.round(week/7))}</td><td>${fmtHM(pl)}</td><td>${pct(week, pl)}%</td></tr>`;
   };
   const weekRows = [
@@ -693,15 +703,18 @@ function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
     const mins = val(ds,k), list = matList(ds,k);
     if (!mins && !list.length) return '';
-    const items = list.map(en => {
-      const pg = Number(en.pg) > 0 ? ` <span class="mini">${Number(en.pg)}${Number(en.tot) > 0 ? '/' + Number(en.tot) : ''}쪽</span>` : '';
+    const rows = list.map(en => {
+      const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
+      const stg = it?.stage || en.stg || '';
+      const cov = it?.cover || en.cov || '';
+      const pg = Number(en.pg) > 0 ? `<span class="mini">${Number(en.pg)}${Number(en.tot) > 0 ? '/' + Number(en.tot) : ''}쪽</span>` : '';
       const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <b>${en.sc}점</b>` : '';
-      return `<li><span class="dvTitle">${esc(en.title||'')}</span>${reading}${pg}${rate}</li>`;
+      return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
     }).join('');
     return `<article class="card dvCard">
       <div class="dvHead"><b>${n}</b><span>${mins ? hmKo(mins) : '-'}</span></div>
-      ${items ? `<ul class="dvList">${items}</ul>` : ''}
+      ${rows ? `<ul class="dvList">${rows}</ul>` : ''}
     </article>`;
   }).join('');
   const memo = (d.n||{}).memo;
@@ -713,7 +726,7 @@ function renderDay(){
   const t = cur, ds = iso(t), d = rec(ds);
   if (!calMonth || calMonth.getFullYear() !== t.getFullYear() || calMonth.getMonth() !== t.getMonth()) calMonth = new Date(t.getFullYear(), t.getMonth(), 1);
   let total = 0, tp = 0;
-  for (const [k] of DAY_S) { total += val(ds,k); tp += num(plan[k]); }
+  for (const [k] of DAY_S) { total += val(ds,k); tp += num(planOn(ds)[k]); }
   $('v-day').innerHTML = `
     <div class="dayTop">
       <div class="card" id="calBox">${renderCal()}</div>
@@ -734,6 +747,7 @@ function renderDay(){
     ${analysisHtml(ds)}`;
   dirty = false;
   hydratePhotos();
+  if (dayView) hydrateCovers($('v-day'));
 }
 
 // 화면의 입력값을 이 날 기록 형태로 모아요.
@@ -1055,7 +1069,7 @@ function renderWeek(){
   const rows = [...S.slice(0,3).map(([k,n]) => [n,[k],0]), ['영어 합계', ENG, 1], ...S.slice(3).map(([k,n]) => [n,[k],0]), ['영어 外 합계', OTH, 1], ['합계', [...ENG,...OTH], 1]];
   let h = `<thead><tr><th>${md(days7[0])} ~ ${md(days7[6])}</th>${days7.map((d,i) => `<th style="${dss[i]===tds?'color:var(--pink)':''}"><button class="sm" data-go="${dss[i]}">${md(d)}<br>${DOW[d.getDay()]}</button></th>`).join('')}<th>주간 합계</th><th>일평균</th><th>계획</th><th>달성률</th></tr></thead><tbody>`;
   for (const [n, ks, tot] of rows) {
-    const vals = dss.map(ds => sumK(ds, ks)), sum = vals.reduce((a,b) => a+b, 0), pl = ks.reduce((a,k) => a + num(plan[k]), 0) * 7;
+    const vals = dss.map(ds => sumK(ds, ks)), sum = vals.reduce((a,b) => a+b, 0), pl = days7.reduce((a,x) => a + ks.reduce((b,k) => b + num(planOn(iso(x))[k]), 0), 0);
     h += `<tr class="${tot?'tot':''}"><td>${n}</td>${vals.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td>${fmtHM(sum)}</td><td>${div ? fmtHM(Math.floor(sum/div)) : '-'}</td><td>${fmtHM(pl)}</td><td>${pct(sum,pl)}%</td></tr>`;
   }
   $('v-week').innerHTML = `
@@ -1087,17 +1101,98 @@ function renderMonth(){
 $('v-month').addEventListener('click', e => { const b = e.target.closest('[data-yn]'); if (b) { yr += Number(b.dataset.yn); renderMonth(); } });
 
 /* ---------- 계획 ---------- */
+// 기간 계획 설정 화면 상태
+let pDraft = null;
+const newDraft = () => { const t = today(); return { id: null, title: '', start: iso(new Date(t.getFullYear(), t.getMonth(), 1)), end: iso(new Date(t.getFullYear(), t.getMonth() + 1, 0)), cats: S.map(([k]) => k), plan: {} }; };
+const presetRange = key => {
+  const t = today();
+  if (key === 'month') return [iso(new Date(t.getFullYear(), t.getMonth(), 1)), iso(new Date(t.getFullYear(), t.getMonth() + 1, 0))];
+  if (key === 'next') return [iso(new Date(t.getFullYear(), t.getMonth() + 1, 1)), iso(new Date(t.getFullYear(), t.getMonth() + 2, 0))];
+  return [iso(t), iso(addD(t, Number(key) - 1))];
+};
+// 화면에 입력 중인 값을 상태로 옮겨 둬요 (버튼을 누르면 화면이 다시 그려지므로)
+function readDraft(){
+  const box = $('v-plan'); if (!pDraft || !box.querySelector('[data-pstart]')) return;
+  pDraft.title = box.querySelector('[data-ptitle]').value.trim();
+  pDraft.start = box.querySelector('[data-pstart]').value || pDraft.start;
+  pDraft.end = box.querySelector('[data-pend]').value || pDraft.end;
+  pDraft.plan = {};
+  for (const [k] of S) if (pDraft.cats.includes(k)) {
+    const h = box.querySelector(`[data-pph="${k}"]`)?.value, m = box.querySelector(`[data-ppm="${k}"]`)?.value;
+    pDraft.plan[k] = num(h) * 60 + Math.min(59, num(m));
+  }
+}
+function periodCardHtml(){
+  const d = pDraft;
+  const presets = [['7','7일'],['30','30일'],['60','60일'],['90','90일'],['month','이번달'],['next','다음달']]
+    .map(([v,l]) => `<button type="button" class="sm" data-pre="${v}">${l}</button>`).join('');
+  const chips = S.map(([k,n]) => `<button type="button" class="chip" aria-selected="${d.cats.includes(k)}" data-pcat="${k}">${n}</button>`).join('');
+  const inputs = S.filter(([k]) => d.cats.includes(k)).map(([k,n]) => {
+    const v = num(d.plan[k]);
+    return `<div class="subj" style="grid-template-columns:7em minmax(0,1fr)"><span>${n}</span><div class="row"><input type="number" min="0" max="23" data-pph="${k}" value="${Math.floor(v/60) || ''}"><span class="mini">시간</span><input type="number" min="0" max="59" data-ppm="${k}" value="${v%60 || ''}"><span class="mini">분</span></div></div>`;
+  }).join('');
+  const periods = (plan.periods || []).slice().sort((a,b) => a.start < b.start ? 1 : -1);
+  const list = periods.length ? periods.map(p => `<div class="pRow"><div class="grow"><b>${esc(p.title || '기간 계획')}</b> <span class="mini">${md(parse(p.start))} ~ ${md(parse(p.end))}</span><div class="mini">${(p.cats||[]).map(k => (S.find(x => x[0] === k) || [])[1]).filter(Boolean).join(' · ')}</div></div><button class="sm" data-pedit="${p.id}">수정</button><button class="sm" data-pdel="${p.id}">삭제</button></div>`).join('')
+    : '<p class="mini">저장된 기간 계획이 없어요. 기간 계획이 없는 날은 아래 기본 하루 계획이 쓰여요.</p>';
+  return `<div class="card">
+    <h2 style="margin:0 0 8px;font-size:19px">기간 계획 설정</h2>
+    <div class="row"><span class="mini">제목</span><input data-ptitle value="${esc(d.title)}" placeholder="예: 1월 계획" style="flex:1;min-width:0"></div>
+    <div class="row" style="margin-top:10px"><span class="mini">기간</span>${presets}</div>
+    <div class="row" style="margin-top:8px"><input type="date" data-pstart value="${d.start}"><span class="mini">~</span><input type="date" data-pend value="${d.end}"><span class="mini">${md(parse(d.start))} ~ ${md(parse(d.end))}</span></div>
+    <div class="row" style="margin-top:10px"><span class="mini">사용할 카테고리</span></div>
+    <div class="chips">${chips}</div>
+    <div style="margin-top:10px"><span class="mini">하루 계획</span>${inputs}</div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="pPeriodSave">${d.id ? '이 기간 계획 수정 저장' : '기간 계획 저장'}</button>${d.id ? '<button type="button" id="pNew">새로 만들기</button>' : ''}<span class="mini" id="pPMsg"></span></div>
+    <div style="margin-top:14px"><span class="mini">저장된 기간 계획</span>${list}</div>
+  </div>`;
+}
+
 function renderPlan(){
+  if (!pDraft) pDraft = newDraft();
   $('v-plan').innerHTML = `
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">하루 계획</h2>
+    ${periodCardHtml()}
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">기본 하루 계획</h2>
       ${S.map(([k,n]) => `<div class="subj" style="grid-template-columns:7em minmax(0,1fr) auto"><span>${n}</span><span class="mini">주간 ${fmtHM(num(plan[k])*7)}</span><div class="row"><input type="number" min="0" max="23" data-ph="${k}" value="${Math.floor(num(plan[k])/60) || ''}"><span class="mini">시간</span><input type="number" min="0" max="59" data-pm="${k}" value="${num(plan[k])%60 || ''}"><span class="mini">분</span></div></div>`).join('')}
       <div class="row" style="margin-top:12px"><button class="primary" id="pSave">계획 저장</button><span class="mini" id="pMsg"></span></div>
     </div>`;
 }
 $('v-plan').addEventListener('click', async e => {
-  if (e.target.id !== 'pSave') return;
-  for (const [k] of S) plan[k] = num($('v-plan').querySelector(`[data-ph="${k}"]`).value) * 60 + num($('v-plan').querySelector(`[data-pm="${k}"]`).value);
-  if (await savePlan()) $('pMsg').textContent = '계획을 저장했어요 ✓';
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'pSave') {
+    for (const [k] of S) plan[k] = num($('v-plan').querySelector(`[data-ph="${k}"]`).value) * 60 + num($('v-plan').querySelector(`[data-pm="${k}"]`).value);
+    if (await savePlan()) $('pMsg').textContent = '계획을 저장했어요 ✓';
+    return;
+  }
+  if (b.id === 'pNew') { pDraft = newDraft(); return renderPlan(); }
+  if (b.dataset.pre) { readDraft(); [pDraft.start, pDraft.end] = presetRange(b.dataset.pre); return renderPlan(); }
+  if (b.dataset.pcat) {
+    readDraft(); const k = b.dataset.pcat;
+    pDraft.cats = pDraft.cats.includes(k) ? pDraft.cats.filter(x => x !== k) : [...pDraft.cats, k];
+    return renderPlan();
+  }
+  if (b.dataset.pedit) {
+    const p = (plan.periods || []).find(x => x.id === b.dataset.pedit);
+    if (p) pDraft = { id: p.id, title: p.title || '', start: p.start, end: p.end, cats: [...(p.cats || [])], plan: { ...(p.plan || {}) } };
+    return renderPlan();
+  }
+  if (b.dataset.pdel) {
+    const id = b.dataset.pdel;
+    if (!confirm('이 기간 계획을 삭제할까요?')) return;
+    const before = plan.periods || [];
+    plan.periods = before.filter(x => x.id !== id);
+    if (pDraft?.id === id) pDraft = newDraft();
+    if (await savePlan()) renderPlan(); else plan.periods = before;
+    return;
+  }
+  if (b.id === 'pPeriodSave') {
+    readDraft();
+    if (!pDraft.start || !pDraft.end || pDraft.start > pDraft.end) { $('pPMsg').textContent = '끝 날짜가 시작 날짜보다 앞이에요.'; return; }
+    const rec = { id: pDraft.id || uid(), title: pDraft.title, start: pDraft.start, end: pDraft.end, cats: [...pDraft.cats], plan: { ...pDraft.plan } };
+    const before = plan.periods || [];
+    plan.periods = [...before.filter(x => x.id !== rec.id), rec];
+    if (await savePlan()) { pDraft = { ...pDraft, id: rec.id }; renderPlan(); $('pPMsg').textContent = '기간 계획을 저장했어요 ✓'; }
+    else plan.periods = before;
+  }
 });
 
 /* ---------- 책·영상 목록 ---------- */
