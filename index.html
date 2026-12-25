@@ -74,6 +74,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .liveBox canvas{position:absolute;top:0;left:0}
 .pick{display:grid;gap:6px;max-height:50vh;overflow:auto}
 .pick button{text-align:left;min-height:48px}
+.pick button.picked{background:var(--ink);color:#fff;font-weight:700}
 .hidden{display:none!important}
 .dayNav{display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .dayNav h2{margin:0;font-size:19px;flex:1;text-align:center}
@@ -204,6 +205,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .pager button:disabled{color:var(--mute);opacity:.4;cursor:default}
 .pager .pgNum{min-width:30px;font-weight:700;color:var(--mute)}
 .pager .pgNum.on{background:var(--ink);color:#fff}
+.toTop{position:fixed;right:16px;bottom:20px;width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:20px;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40;padding:0}
+.toTop.show{opacity:.9;pointer-events:auto}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
 .mbox label.chkRow{display:flex;align-items:center;justify-content:flex-start;gap:8px;color:var(--ink);font-size:14px}
 .stgRow{display:flex;align-items:center;gap:2px;justify-self:start}
@@ -228,7 +231,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 </head>
 <body>
 <header>
-  <h1>공부 기록장</h1>
+  <h1 onclick="location.reload()" title="새로고침" style="cursor:pointer">공부 기록장</h1>
   <div class="row"><span id="who"></span><button id="out" class="sm" hidden>로그아웃</button></div>
 </header>
 
@@ -878,6 +881,11 @@ const pagesRead = (en, ds) => { const to = Number(en.pg) || 0; return to ? Math.
 // 학년 표시: 2026 → 초5, 2028 → 중1
 const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
+// 책나무에 등록된 권수 (한글책 = kbook, 영어책 읽기·듣기 = ebook)
+function regTotal(k){
+  const cat = { k:'kbook', e:'ebook', f:'ebook' }[k];
+  return cat ? Object.keys(items[cat] || {}).length : 0;
+}
 function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
     const mins = val(ds,k), list = matList(ds,k);
@@ -892,7 +900,7 @@ function dayViewHtml(ds, d){
       return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
     }).join('');
     return `<article class="card dvCard">
-      <div class="dvHead"><b>${n}</b><span>${mins ? hmKo(mins) : '-'}</span></div>
+      <div class="dvHead"><b>${n}</b><span>${mins ? hmKo(mins) : '-'}</span>${regTotal(k) ? `<span class="mini">책나무 등록 ${regTotal(k)}권</span>` : ''}</div>
       ${rows ? `<ul class="dvList">${rows}</ul>` : ''}
     </article>`;
   }).join('');
@@ -975,6 +983,19 @@ async function addEntry(ds, k, ent){
     return r;
   });
 }
+// 여러 자료를 한 번에 추가 (기록은 한 번만 저장해요)
+async function addEntries(ds, k, ents){
+  const withSc = ents.map(ent => {
+    let sc = 0;
+    if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
+    return { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'done', pg: 0, tot: 0, sc, memo: '' };
+  });
+  return patchFromForm(ds, r => {
+    const list = (r.mat||{})[k] || [];
+    r.mat = { ...(r.mat||{}), [k]: [...list, ...withSc] };
+    return r;
+  });
+}
 async function addPic(ds, k, file){
   try {
     const path = await uploadPhoto(file);
@@ -1007,15 +1028,27 @@ function openMaterialPicker(ds, k){
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
     <div class="pick" id="mList">${list.map(x => `<button data-pick="${esc(x.id)}">[${esc(x.stage||'-')}] ${esc(x.title||'')}</button>`).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div class="row"><button class="primary" id="mAddSel" disabled>선택한 0권 추가</button><span class="mini">여러 권을 누른 뒤 한 번에 추가해요</span></div>
     <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
     <p class="msg" id="mMsg" aria-live="polite"></p>`);
   $('mClose').onclick = closeModal;
   $('mQ').oninput = () => { const q = $('mQ').value.trim().toLowerCase(); for (const b of $('mList').querySelectorAll('[data-pick]')) b.hidden = !!q && !b.textContent.toLowerCase().includes(q); };
-  $('mList').onclick = async e => {
+  // 여러 권을 눌러 고른 뒤 한 번에 추가해요
+  const picked = new Set();
+  const updSel = () => { $('mAddSel').textContent = `선택한 ${picked.size}권 추가`; $('mAddSel').disabled = picked.size === 0; };
+  $('mList').onclick = e => {
     const b = e.target.closest('[data-pick]'); if (!b) return;
-    const it = items[cat]?.[b.dataset.pick]; if (!it) return;
-    await addEntry(ds, k, { ref: cat + ':' + it.id, title: it.title || '' }); closeModal(); renderDay();
+    const id = b.dataset.pick;
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    b.classList.toggle('picked', picked.has(id));
+    updSel();
   };
+  $('mAddSel').onclick = async () => {
+    const ents = [...picked].map(id => items[cat]?.[id]).filter(Boolean).map(it => ({ ref: cat + ':' + it.id, title: it.title || '' }));
+    if (!ents.length) return;
+    await addEntries(ds, k, ents); closeModal(); renderDay();
+  };
+  $('mQ').focus();   // 열자마자 찾기 칸에 커서
   $('mFreeOk').onclick = async () => {
     const title = $('mFree').value.trim();
     if (!title) { $('mMsg').textContent = '제목을 입력해 주세요.'; return; }
@@ -1436,7 +1469,12 @@ function pagedHtml(cat, units, idx){
   return `<div class="gridS">${cards}</div>${pager}`;
 }
 const seriesName = it => (it.series || '').replace(/[()]/g,'').replace(/#\s*\d+.*$/,'').trim();
-const seriesVol = it => { const m = (it.series || '').match(/#\s*(\d+)/); return m ? Number(m[1]) : 9999; };
+// 권 번호: 시리즈 표시의 #번호 → 시리즈·제목 끝의 숫자 순서로 찾아요
+const seriesVol = it => {
+  const s = it.series || '', t = it.title || '';
+  const m = s.match(/#\s*(\d+)/) || s.match(/[(\[（]\s*(\d+)\s*[)\]）]/) || s.match(/(\d+)\s*권?\s*[)\]）]?\s*$/) || t.match(/(\d+)\s*권?\s*$/) || t.match(/[(\[（]\s*(\d+)\s*[)\]）]/);
+  return m ? Number(m[1]) : 9999;
+};
 const stageCmp = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
 
 // 일일기록을 한 번 훑어서 항목별 읽음·시청 여부를 만들어요.
@@ -2591,6 +2629,16 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal'
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+</script>
+<button id="toTop" class="toTop" aria-label="위로 가기" title="위로 가기">↑</button>
+<script>
+  (() => {
+    const b = document.getElementById('toTop');
+    const upd = () => b.classList.toggle('show', window.scrollY > 300);
+    window.addEventListener('scroll', upd, { passive: true });
+    b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    upd();
+  })();
 </script>
 </body>
 </html>
