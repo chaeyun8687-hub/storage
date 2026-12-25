@@ -438,26 +438,86 @@ function getTextWorker(){
   })().catch(err => { textWorkerP = null; throw err; });
   return textWorkerP;
 }
-// 캡처 글자에서 단계·제목·글쓴이·쪽수·시리즈·메모(오더블, 유튜브 등)를 찾아요.
+// 잠수네 책 캡처 글자 → 단계·제목·글쓴이·쪽수·시리즈·메모
+// 캡처 줄 예: "[J3 - 그림책/유머/동물·Pets] The Cow Who Climbed a Tree (Gemma Merino: Who #2) (4권)"
+//             "Gemma Merino 글, 그림 | Macmillan | 32쪽"
 function parseJsn(text){
-  const lines = String(text || '').split(/\n/).map(l => l.trim()).filter(Boolean);
+  const lines = String(text || '').split(/\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const all = lines.join('\n'), out = {};
-  const st = all.match(/\[?\s*(J[A-Z]{0,2}\s?\d{1,2})\s*\]?/);
-  if (st) out.stage = st[1].replace(/\s/g, '');
+  const stageRe = /\b(JK|JD|J)\s?(\d{1,2})\b/;
+  // 1) 머리글 줄 (단계가 있는 첫 줄)
+  const head = lines.find(l => stageRe.test(l) && /[\]\[-]/.test(l)) || lines.find(l => stageRe.test(l)) || '';
+  const sm = head.match(stageRe);
+  if (sm) out.stage = sm[1] + sm[2];
+  let t = head;
+  if (sm) t = t.slice(t.indexOf(sm[0]) + sm[0].length);      // 단계 뒤부터
+  t = t.replace(/^[\s\]\-–·]*/, '');
+  if (t.includes(']')) t = t.slice(t.indexOf(']') + 1);       // [카테고리] 제거
+  const series = t.match(/\(([^()]*(#|:)[^()]*)\)/);           // (시리즈 #2)
+  if (series) out.series = '(' + series[1].trim() + ')';
+  t = t.replace(/\([^()]*\)/g, ' ').replace(/\d+\s*권\s*$/, ' ').replace(/\[[^\]]*\]/g, ' ');
+  t = t.replace(/[|·»«]+/g, ' ').replace(/^[\s\-–_]+|[\s\-–_]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (t) out.title = t;
+  // 2) 글쓴이: "Gemma Merino 글, 그림 | 출판사 | 32쪽"
+  const au = lines.find(l => /(글|그림|지음|옮김)(\s*,|\s|$)/.test(l) && !/[\[\]]/.test(l) && !stageRe.test(l));
+  if (au) {
+    const name = au.split('|')[0].replace(/[,\s]*(글|그림|지음|옮김|편|역)(?=[,\s]|$)/g, '').replace(/\s+/g, ' ').replace(/^[\s,/]+|[\s,/]+$/g, '').trim();
+    if (name) out.author = name;
+  }
+  // 3) 쪽수
   const pg = all.match(/(\d{1,4})\s*쪽/); if (pg) out.pages = pg[1];
-  const sr = all.match(/\(([^()]*#\s*\d+[^()]*)\)/); if (sr) out.series = '(' + sr[1].trim() + ')';
-  const au = lines.find(l => /(글|지음|그림|옮김)(\s|$|\/)/.test(l) && !/^\[/.test(l));
-  if (au) out.author = au.split('|')[0].replace(/\s*(글|그림|지음|옮김|편)(?=\s|$|\/)/g, '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, ' / ').replace(/^[\s/]+|[\s/]+$/g, '').trim();
-  const tl = lines.find(l => /J[A-Z]{0,2}\s?\d/.test(l)) || '';
-  let t = tl.replace(/\[?\s*J[A-Z]{0,2}\s?\d{1,2}\s*\]?/, '').replace(/\([^()]*\)/g, '').trim();
-  const eng = t.search(/[A-Za-z]/);
-  if (eng > 0) t = t.slice(eng);
-  else t = t.replace(/^[\s\-–]+/, '').replace(/^[가-힣·\/]+\s+/, '');
-  t = t.replace(/\d+\s*쪽.*$/, '');
-  if (t) out.title = t.replace(/\s+/g, ' ').trim();
+  // 4) 메모: 유튜브·오디오북 같은 표시 글자
   const tags = ['오더블', '유튜브', '오디오북'].filter(w => all.includes(w));
   if (tags.length) out.memo = tags.join(', ');
   return out;
+}
+// 캡처 사진 한 장을 읽어요. 글자 영역을 키우고 흑백·대비를 높여서 인식을 돕고,
+// 왼쪽 표지 부분은 표지 사진으로 잘라 둬요.
+async function readJsnFile(f){
+  const bmp = await createImageBitmap(f);
+  const W = bmp.width, H = bmp.height;
+  const tx = Math.round(W * 0.22), tw = W - tx;
+  const scale = Math.min(3, 2400 / tw);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(tw * scale); cv.height = Math.round(H * scale);
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.drawImage(bmp, tx, 0, tw, H, 0, 0, cv.width, cv.height);
+  const id = cx.getImageData(0, 0, cv.width, cv.height), px = id.data;
+  for (let i = 0; i < px.length; i += 4) {
+    let g = 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2];
+    g = Math.min(255, Math.max(0, (g - 128) * 1.5 + 128));
+    px[i] = px[i+1] = px[i+2] = g;
+  }
+  cx.putImageData(id, 0, 0);
+  const w = await getTextWorker();
+  await w.setParameters({ tessedit_pageseg_mode: '6' });   // 한 덩어리 글로 읽기
+  let text = '';
+  try { ({ data: { text } } = await w.recognize(cv)); }
+  finally { await w.setParameters({ tessedit_pageseg_mode: '3' }); }
+  const out = parseJsn(text);
+  const ch = Math.round(H * 0.9), sy = Math.round(H * 0.04);
+  const cc = document.createElement('canvas');
+  cc.width = tx; cc.height = ch;
+  cc.getContext('2d').drawImage(bmp, 0, sy, tx, ch, 0, 0, tx, ch);
+  const blob = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.9));
+  if (blob) out.coverFile = new File([blob], 'jsn-cover.jpg', { type: 'image/jpeg' });
+  return out;
+}
+// 잠수네 캡처를 붙여넣었을 때: 입력칸 채우기 + 표지 준비
+async function bindJsnPaste(e, setCoverFn, msgId){
+  const f = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0];
+  if (!f) return;
+  e.preventDefault(); e.currentTarget.innerHTML = '';
+  $(msgId).textContent = '캡처를 읽는 중이에요… (처음에는 조금 걸려요)';
+  try {
+    const d = await readJsnFile(f);
+    for (const [id, key] of [['fStage','stage'],['fTitle','title'],['fAuthor','author'],['fPages','pages'],['fSeries','series'],['fMemo','memo']]) {
+      if (d[key] && $(id)) $(id).value = d[key];
+    }
+    if (d.coverFile) setCoverFn(d.coverFile);
+    $(msgId).textContent = d.title ? '캡처에서 채웠어요. 확인하고 저장해 주세요.' : '글자를 충분히 찾지 못했어요. 캡처를 더 선명하게 다시 붙여넣거나 직접 입력해 주세요.';
+  } catch (err) { $(msgId).textContent = '캡처를 읽지 못했어요: ' + (err.message || err); }
 }
 
 /* ---------- 도서 정보 조회 ---------- */
@@ -529,7 +589,9 @@ async function lookupOnline(isbn){
 /* ---------- 모달 ---------- */
 function openModal(html){ $('mbox').innerHTML = html; $('modal').hidden = false; }
 function closeModal(){ stopLiveScan(); $('modal').hidden = true; $('mbox').innerHTML = ''; }
-$('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+let downOnBackdrop = false; // 입력하다가 바깥에서 놓은 경우에는 닫히지 않게
+$('modal').addEventListener('pointerdown', e => { downOnBackdrop = e.target === $('modal'); });
+$('modal').addEventListener('click', e => { if (downOnBackdrop && e.target === $('modal')) closeModal(); downOnBackdrop = false; });
 
 /* ---------- 화면 전환 ---------- */
 // 6개 메뉴와 각 메뉴 안의 하위 화면
@@ -1047,6 +1109,8 @@ function openBarcodeAdd(cat, done, opts = {}){
       <div class="pasteZone" id="fCoverPaste" contenteditable="true" data-ph="표지 사진을 복사한 뒤 여기를 누르고 붙여넣기(Ctrl+V)하세요"></div>
       <input type="file" accept="image/*" id="fCover">
       <label>메모<textarea id="fMemo" maxlength="1000"></textarea></label>
+      <div class="sub" style="margin:0">잠수네 자료 추가</div>
+      <div class="pasteZone" id="bcJsn" contenteditable="true" data-ph="잠수네 캡처를 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요. 표지·단계·제목·글쓴이·쪽수·시리즈·메모를 채워요"></div>
       <div class="row"><button class="primary" id="fSave">저장</button></div>
     </div>`);
   $('mClose').onclick = closeModal;
@@ -1119,6 +1183,7 @@ function openBarcodeAdd(cat, done, opts = {}){
     if (!f) return;
     e.preventDefault(); $('fCoverPaste').innerHTML = ''; setCover(f);
   });
+  $('bcJsn').addEventListener('paste', e => bindJsnPaste(e, setCover, 'bcIsbnShow'));
   $('fSave').onclick = async () => {
     const title = $('fTitle').value.trim();
     if (!title) { $('bcIsbnShow').textContent = '제목을 입력해 주세요.'; return; }
@@ -1513,21 +1578,7 @@ function openItemForm(cat, it){
     if (!f) return;
     e.preventDefault(); $('fPaste').innerHTML = ''; preview(f);
   });
-  $('fJsn').addEventListener('paste', async e => {
-    const f = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0];
-    if (!f) return;
-    e.preventDefault(); $('fJsn').innerHTML = '';
-    $('fMsg').textContent = '캡처를 읽는 중이에요… (처음에는 조금 걸려요)';
-    try {
-      const w = await getTextWorker();
-      const { data } = await w.recognize(f);
-      const d = parseJsn(data.text);
-      for (const [id, key] of [['fStage','stage'],['fTitle','title'],['fAuthor','author'],['fPages','pages'],['fSeries','series'],['fMemo','memo']]) {
-        if (d[key] && $(id)) $(id).value = d[key];
-      }
-      $('fMsg').textContent = d.title ? '캡처에서 채웠어요. 확인하고 저장해 주세요.' : '글자를 충분히 찾지 못했어요. 캡처를 더 선명하게 다시 붙여넣거나 직접 입력해 주세요.';
-    } catch (err) { $('fMsg').textContent = '캡처를 읽지 못했어요: ' + (err.message || err); }
-  });
+  $('fJsn').addEventListener('paste', e => bindJsnPaste(e, preview, 'fMsg'));
   $('fSave').onclick = async () => {
     const title = $('fTitle').value.trim();
     if (!title) { $('fMsg').textContent = '제목을 입력해 주세요.'; return; }
@@ -1963,12 +2014,12 @@ function finishedBooks(){
 }
 // 통계 표: 쪽수/권수 를 구간(연도별·월별)마다 따로 고를 수 있어요
 const ST_UI = { y: 'pages', kbook: 'pages', ebook: 'pages' };
-const KBASE = [...Array(10)].map((_, i) => `JK${10 - i}`).concat(['JK-']);
+const KBASE = [...Array(10)].map((_, i) => `JK${10 - i}`);
 const EBASE = [...Array(10)].map((_, i) => `J${10 - i}`).concat(['J-']);
 // 단계 × 월(YYYY-MM) 으로 쪽수와 권수를 모아요. 권수는 완료한 날이 속한 달에 세요.
 function collectStats(){
   const out = { kbook: { pages: {}, books: {} }, ebook: { pages: {}, books: {} } };
-  const add = (cat, metric, stg, ym, n) => { const r = out[cat][metric][stg] ||= {}; r[ym] = (r[ym] || 0) + n; };
+  const add = (cat, metric, stg, ym, n) => { if (stg === 'JK-') return; const r = out[cat][metric][stg] ||= {}; r[ym] = (r[ym] || 0) + n; };
   for (const ds of Object.keys(days)) for (const [k] of DAY_S) {
     if (!['k','e','f'].includes(k)) continue;
     for (const en of matList(ds, k)) {
@@ -1988,6 +2039,7 @@ function collectStats(){
 const sumVals = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const fmtN = v => v ? v.toLocaleString('ko-KR') : '-';
 const metricBtns = sec => `<div class="row" style="margin:0 0 8px"><button type="button" class="sm ${ST_UI[sec] === 'pages' ? 'primary' : ''}" data-sec="${sec}" data-smet="pages">쪽수</button><button type="button" class="sm ${ST_UI[sec] === 'books' ? 'primary' : ''}" data-sec="${sec}" data-smet="books">권수</button></div>`;
+const yvOf = (r, y) => Object.keys(r || {}).filter(ym => ym.startsWith(y)).reduce((a, ym) => a + r[ym], 0);
 function statCards(){
   const st = collectStats();
   const yms = Object.values(st).flatMap(o => Object.values(o).flatMap(m => Object.values(m).flatMap(r => Object.keys(r))));
@@ -2001,7 +2053,7 @@ function statCards(){
     return `<div class="tbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 ${m === 'pages' ? '쪽수' : '권수'}</th>${years.map(y => `<th>${y}<br><span class="mini">${gradeOf(Number(y))}</span></th>`).join('')}</tr></thead><tbody>${rowsKeys.map(x => {
       const r = st[cat][m][x];
       return `<tr><td>${esc(x)}</td><td>${fmtN(sumVals(r))}</td>${years.map(y => `<td>${fmtN(yv(r, y))}</td>`).join('')}</tr>`;
-    }).join('')}</tbody></table></div>`;
+    }).join('')}<tr class="tot"><td><b>합계</b></td><td><b>${fmtN(rowsKeys.reduce((a, x) => a + sumVals(st[cat][m][x]), 0))}</b></td>${years.map(y => `<td><b>${fmtN(rowsKeys.reduce((a, x) => a + yvOf(st[cat][m][x], y), 0))}</b></td>`).join('')}</tr></tbody></table></div>`;
   };
   const yearCard = `<div class="card pgSec"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0;font-size:16px">${ST_UI.y === 'pages' ? '쪽수' : '권수'}보기 (단계·연도별)</h3>${metricBtns('y')}</div>
     <div class="pgWrap">${yTable('kbook', '한글책', '#6fa86e')}${yTable('ebook', '영어책', '#6f93cf')}</div></div>`;
