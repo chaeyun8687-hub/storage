@@ -179,6 +179,9 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dvHead span{color:var(--mute)}
 .dvHead .dvTime,.dvHead .dvCount{color:var(--ink)}
 .dvStrip{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding-bottom:4px}
+.dvCard .dvStrip{flex-wrap:wrap;overflow:visible}
+.dvCard .dvList{margin:4px 0 12px}
+.dvCard .dvList .dvRow{padding-top:4px;padding-bottom:4px}
 .dvThumb{width:46px;height:64px;flex:none;border-radius:4px;background:var(--sub);overflow:hidden;display:grid;place-items:center;font-size:10px;color:var(--mute);text-align:center;line-height:1.2}
 .dvThumb img{width:100%;height:100%;object-fit:cover;display:block}
 .fWrap{position:relative;display:block}
@@ -959,7 +962,7 @@ function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
     const mins = val(ds,k), list = matList(ds,k), pics = (d.p||{})[k] || [];
     if (!mins && !list.length && !pics.length) return '';
-    const rows = list.map(en => {
+    const rowsArr = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
@@ -967,17 +970,21 @@ function dayViewHtml(ds, d){
       const reading = k === 'm' ? ` <span class="mini">(${en.s === 'done' ? '완북' : en.s === 'ing' ? '진행중' : '시작'})</span>`
         : STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
-      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
-    }).join('');
-    const thumbs = list.map(en => {
+      // 읽는 중인 책은 쪽수를 '(읽는 중)' 바로 옆에 보여요
+      const pgInline = STATUS_KEYS.includes(k) && en.s !== 'done' && pg ? ` ${pg}` : '';
+      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${pgInline}${rate}</div>${pg && !pgInline ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
+    });
+    const thumbsArr = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const cov = it?.cover || en.cov || '';
       return `<div class="dvThumb"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : esc(en.title||'')}</div>`;
-    }).join('');
+    });
+    // 표지 10권을 먼저 보여주고, 그 10권의 제목을 바로 아래에 이어서 보여줘요. 10권마다 반복해요.
+    const body = Array.from({ length: Math.ceil(list.length / 10) }, (_, i) =>
+      `<div class="dvStrip">${thumbsArr.slice(i*10, i*10+10).join('')}</div><ul class="dvList">${rowsArr.slice(i*10, i*10+10).join('')}</ul>`).join('');
     return `<article class="card dvCard">
       <div class="dvHead"><b>${n}</b><span class="dvTime">${mins ? hmKo(mins) : '-'}</span>${list.length ? `<span class="dvCount">총 ${list.length}${k === 'l' ? '편' : '권'}</span>` : ''}</div>
-      ${thumbs ? `<div class="dvStrip">${thumbs}</div>` : ''}
-      ${rows ? `<ul class="dvList">${rows}</ul>` : ''}
+      ${body}
       ${(d.n||{})[k] ? `<p class="dvMemo" style="white-space:pre-wrap">${esc(d.n[k])}</p>` : ''}
       ${pics.length ? `<div class="dvPics">${pics.map(p => `<img class="dvPic" data-src="${esc(p)}" alt="">`).join('')}</div>` : ''}
     </article>`;
@@ -1660,7 +1667,7 @@ function unitCard(cat, u, idx){
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
   return `<div class="bkS" data-series="${esc(u.name)}" role="button" tabindex="0">
     <div class="coverWrap"><div class="stk">${[0,1,2].map(i => { const c = covers[i]; return c ? `<div class="stkL" style="left:${3 + (2-i)*12}%;top:${3 + (2-i)*8}%;z-index:${3-i}" data-cov="${esc(c.cover||'')}"></div>` : ''; }).join('')}</div><span class="serCount">${rd}/${n}</span></div>
-    <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>
+    <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>${rd === n ? '<span class="doneMark" aria-label="시리즈 완독">✓</span>' : ''}
   </div>`;
 }
 
