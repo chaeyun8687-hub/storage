@@ -183,6 +183,15 @@ tr.tot td{background:var(--sub);font-weight:700}
 .pgT th{background:var(--sub);text-align:center;font-weight:600}
 .pgT td:first-child{text-align:center;background:var(--sub)}
 .entName{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;text-align:left}
+.pgT tr.tot td{background:var(--sub);font-weight:700}
+.mcHit{cursor:pointer;color:var(--pink);font-weight:700;text-decoration:underline dotted}
+.phBar{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.phBar .mini{font-weight:600}
+.phAdd{position:relative;display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:999px;font-size:12px;cursor:pointer;background:#fff}
+.phAdd input{position:absolute;width:1px;height:1px;opacity:0}
+.phPaste{display:inline-block;min-width:110px;min-height:28px;padding:2px 8px;border:1px dashed var(--line);border-radius:8px;font-size:12px;color:var(--mute);outline:none}
+.phPaste:empty::before{content:attr(data-ph)}
+.photos .ph{width:64px;height:64px}
 .pRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 .pRow .grow{min-width:0}
 .dvTitle{font-weight:500}
@@ -656,6 +665,9 @@ function entryHtml(k, en, ds){
   </div>`;
 }
 
+// 사진: 글자 옆에 작은 추가 버튼과 붙여넣기 칸만 두어요
+const photoBlock = (ds, k) => `<div class="phBar"><span class="mini">사진</span><label class="phAdd">+ 추가<input type="file" accept="image/*" multiple data-padd="${k}"></label><span class="phPaste" contenteditable="true" data-paste="${k}" data-ph="Ctrl+V"></span></div><div class="photos" id="ph-${k}">${picsHtml(ds,k)}</div>`;
+
 function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
@@ -670,8 +682,7 @@ function subjCard(ds, k, n, d){
       <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
       <div class="entries">${entries || '<p class="mini">아직 추가한 자료가 없어요.</p>'}</div>` : ''}
     <textarea data-note="${k}" placeholder="${n} 메모" style="margin-top:8px">${esc((d.n||{})[k] || '')}</textarea>
-    <div class="pasteZone" contenteditable="true" data-paste="${k}" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
-    <div class="photos" id="ph-${k}" style="margin-top:8px">${picsHtml(ds,k)}<label class="addbtn">사진<br>추가<input type="file" accept="image/*" multiple data-padd="${k}"></label></div>
+    ${SRC[k] ? '' : photoBlock(ds, k)}
   </article>`;
 }
 function analysisHtml(ds){
@@ -755,10 +766,9 @@ function renderDay(){
     </div>
     ${dayView ? dayViewHtml(ds, d) : `${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
     <article class="card">
-      <h3 class="sub" style="margin-top:0">오늘 메모 · 사진</h3>
+      <h3 class="sub" style="margin-top:0">오늘 메모</h3>
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
-      <div class="pasteZone" contenteditable="true" data-paste="z" data-ph="사진을 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요"></div>
-      <div class="photos" id="ph-z" style="margin-top:8px">${picsHtml(ds,'z')}</div>
+      ${photoBlock(ds, 'z')}
     </article>
     <div class="row saveRow"><span class="msg grow" id="dayMsg"></span><button class="primary" id="dSave">입력</button></div>`}
     ${analysisHtml(ds)}`;
@@ -1945,10 +1955,39 @@ function statCards(){
         <tr>${months.map(ym => `<th>${Number(ym.slice(5))}월</th>`).join('')}</tr>
       </thead><tbody>${rowsKeys.map(x => {
         const r = st[cat][m][x];
-        return `<tr><td>${esc(x)}</td>${months.map(ym => `<td>${fmtN(r?.[ym])}</td>`).join('')}<td><b>${fmtN(sumVals(r))}</b></td></tr>`;
-      }).join('')}</tbody></table></div></div>`;
+        return `<tr><td>${esc(x)}</td>${months.map(ym => `<td data-mc="${cat}|${esc(x)}|${ym}" class="${r?.[ym] ? 'mcHit' : ''}">${fmtN(r?.[ym])}</td>`).join('')}<td><b>${fmtN(sumVals(r))}</b></td></tr>`;
+      }).join('')}<tr class="tot"><td><b>합계</b></td>${months.map(ym => `<td><b>${fmtN(rowsKeys.reduce((a, x) => a + (st[cat][m][x]?.[ym] || 0), 0))}</b></td>`).join('')}<td><b>${fmtN(rowsKeys.reduce((a, x) => a + sumVals(st[cat][m][x]), 0))}</b></td></tr></tbody></table></div></div>`;
   };
   return yearCard + monthCard('kbook', '한글책', '#6fa86e') + monthCard('ebook', '영어책', '#6f93cf');
+}
+// 월별 표의 숫자를 누르면 그 단계·달의 책 목록을 보여줘요
+function monthDetail(cat, stg, ym, metric){
+  const rows = [];
+  if (metric === 'books') {
+    for (const bk of finishedBooks()) {
+      if (bk.cat !== cat || bk.date.slice(0,7) !== ym || ((bk.stage || '').trim() || '-') !== stg) continue;
+      rows.push({ date: bk.date, title: bk.title + (bk.series ? ` (${bk.series})` : ''), info: bk.pages ? `${bk.pages}쪽` : '-', sc: bk.sc });
+    }
+  } else {
+    for (const ds of Object.keys(days)) {
+      if (ds.slice(0,7) !== ym) continue;
+      for (const k of ['k','e','f']) for (const en of matList(ds, k)) {
+        const c = en.ref ? en.ref.split(':')[0] : SRC[k];
+        if (c !== cat) continue;
+        const it = en.ref ? (items[cat] || {})[en.ref.split(':')[1]] : null;
+        if (((it?.stage || en.stg || '').trim() || '-') !== stg) continue;
+        const pages = pagesRead(en, ds); if (!pages) continue;
+        rows.push({ date: ds, title: en.title || '', info: `${pagesRange(en, ds)} (${pages}쪽)`, sc: en.sc });
+      }
+    }
+  }
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+  const total = metric === 'pages' ? rows.reduce((a, r) => a + (Number(String(r.info).match(/\((\d+)쪽\)/)?.[1]) || 0), 0) : rows.length;
+  openModal(`
+    <div class="row"><h3 class="grow" style="margin:0">${esc(CATS[cat] || cat)} · ${esc(stg)} · ${Number(ym.slice(5))}월 ${metric === 'pages' ? '쪽수' : '권수'}</h3><button class="sm" id="mClose">닫기</button></div>
+    <p class="mini" style="margin:0">${metric === 'pages' ? `총 ${total.toLocaleString('ko-KR')}쪽` : `${rows.length}권`} · ${rows.length}건</p>
+    <div class="tbl"><table><thead><tr><th>날짜</th><th style="text-align:left">제목</th><th>${metric === 'pages' ? '쪽수' : '쪽수(전체)'}</th><th>평점</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.date.slice(5).replace('-', '/'))}</td><td style="text-align:left;white-space:normal">${esc(r.title)}</td><td>${esc(r.info)}</td><td>${r.sc ? '★'.repeat(r.sc) : '-'}</td></tr>`).join('') || '<tr><td colspan="4">기록이 없어요</td></tr>'}</tbody></table></div>`);
+  $('mClose').onclick = closeModal;
 }
 function renderBookStat(){
   const all = finishedBooks();
@@ -1970,25 +2009,11 @@ function renderBookStat(){
         ${sum('한글책', cnt('kbook') + '권')}${sum('영어책', cnt('ebook') + '권')}${sum('영어영상', cnt('videos') + '편')}
         ${sum('총 쪽수', pages.toLocaleString('ko-KR') + '쪽')}${sum('시리즈 묶음', seriesGroups.size + '개')}${sum('평균 평점', avgSc === '-' ? '-' : avgSc + '점')}
       </div>
-      <h3 style="margin:14px 0 6px;font-size:16px">월별 완료 권수</h3>
-      ${monthly.map((n, i) => `<div class="bsBar"><span class="mini">${i + 1}월</span><div class="meter"><i style="width:${Math.round(n / mx * 100)}%"></i></div><span class="mini">${n}</span></div>`).join('')}
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 6px;font-size:16px">목록 (${ys.length}건)</h3>
-      <div class="tbl"><table>
-        <thead><tr><th>날짜</th><th>구분</th><th>단계</th><th>제목</th><th>쪽수</th><th>평점</th></tr></thead>
-        <tbody>${[...ys].sort((a, b) => b.date.localeCompare(a.date)).map(b => `<tr>
-          <td>${esc(b.date.slice(5).replace('-', '/'))}</td>
-          <td>${esc(CATS[b.cat] || b.cat)}</td>
-          <td>${esc(b.stage)}</td>
-          <td style="text-align:left">${esc(b.title)}${b.series ? ` <span class="mini">${esc(b.series)}</span>` : ''}</td>
-          <td>${b.pages || '-'}</td>
-          <td>${b.sc ? '★'.repeat(b.sc) : '-'}</td></tr>`).join('') || '<tr><td colspan="6">기록이 없어요</td></tr>'}</tbody>
-      </table></div>
-      <p class="mini">완료 기준: 한글책·영어책은 "완료"로 표시한 날, 영상은 처음 본 날. 같은 책은 처음 완료한 해에만 셉니다.</p>
     </div>`;
 }
 $('v-bookstat').addEventListener('click', e => {
+  const mc = e.target.closest('[data-mc]');
+  if (mc) { const [cat, stg, ym] = mc.dataset.mc.split('|'); return monthDetail(cat, stg, ym, ST_UI[cat]); }
   const mb = e.target.closest('[data-smet]');
   if (mb) { ST_UI[mb.dataset.sec] = mb.dataset.smet; return renderBookStat(); }
   const b = e.target.closest('[data-by]'); if (!b) return;
