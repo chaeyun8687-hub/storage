@@ -25,6 +25,9 @@ button.sm{min-height:34px;padding:0 10px;font-size:13px}
 button:disabled{opacity:.5}
 input,select,textarea{min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%}
 textarea{min-height:70px;resize:vertical}
+textarea[data-note="memo"]{min-height:210px}
+.dvPics{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dvPic{width:120px;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .grow{flex:1}
@@ -766,6 +769,7 @@ const TIMER_MIN = [5,10,15,30,60];
 // 과목별 자료 목록(책나무) 연결: 흘려듣기 → 영어영상, 집중듣기·영어책 → 영어책, 한글책 → 한글책, 수학 → 수학문제집
 const SRC = { l:'videos', f:'ebook', e:'ebook', k:'kbook', m:'math' };
 const SRC_NAME = { videos:'영어영상', ebook:'영어책', kbook:'한글책', math:'수학문제집' };
+const MATH_ST = [['start','시작'], ['ing','진행중'], ['done','완북']];   // 수학 문제집 진행 상태
 const STATUS_KEYS = ['f','e','k'];          // 읽는 중/완독 + 쪽수를 입력하는 과목
 let calMonth = null, dirty = false;
 
@@ -854,7 +858,8 @@ function prevPage(ds, en){
   return 0;
 }
 function entryHtml(k, en, ds){
-  const withStatus = STATUS_KEYS.includes(k), withPages = ['e','k','f'].includes(k), withRating = k !== 'm';
+  const isMath = k === 'm';
+  const withStatus = STATUS_KEYS.includes(k) || isMath, withPages = ['e','k','f'].includes(k), withRating = !isMath;
   const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
   const stg = it?.stage || en.stg || '';
   const sub = [it?.author || ''].filter(Boolean).join(' · ');
@@ -867,7 +872,7 @@ function entryHtml(k, en, ds){
         <div class="entHead"><div class="entName">${stg ? `<span class="tag">${esc(stg)}</span>` : ''}${it?.home ? HOME_ICON : ''}<b>${esc(en.title||'')}</b></div><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
         ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
-          ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
+          ${isMath ? `<select data-ents aria-label="진행 상태">${MATH_ST.map(([v, t]) => `<option value="${v}" ${(en.s || 'start') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
           ${withPages ? `<input type="number" min="0" data-entpf value="${en.pf || (prev ? prev + 1 : '')}" placeholder="시작" aria-label="시작 쪽" style="width:5.5em"><span class="mini">~</span><input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="끝" aria-label="끝 쪽" style="width:5.5em"><span class="mini">쪽 · 전체</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:5.5em"><span class="mini">쪽</span>` : ''}
         </div>` : ''}
         ${prevHint}
@@ -888,7 +893,7 @@ function subjCard(ds, k, n, d){
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
-      <span class="timers">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}</span>
+      <span class="timers">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}<button type="button" class="sm" data-timerfix="${k}">정정</button></span>
     </div>
     ${SRC[k] ? `<div class="sub">${k === 'l' ? '영상' : k === 'm' ? '문제집' : '책'} 기록</div>
       <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
@@ -945,14 +950,15 @@ const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
 function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
-    const mins = val(ds,k), list = matList(ds,k);
-    if (!mins && !list.length) return '';
+    const mins = val(ds,k), list = matList(ds,k), pics = (d.p||{})[k] || [];
+    if (!mins && !list.length && !pics.length) return '';
     const rows = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
       const pg = pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
-      const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
+      const reading = k === 'm' ? ` <span class="mini">(${en.s === 'done' ? '완북' : en.s === 'ing' ? '진행중' : '시작'})</span>`
+        : STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
     }).join('');
@@ -966,10 +972,14 @@ function dayViewHtml(ds, d){
       ${thumbs ? `<div class="dvStrip">${thumbs}</div>` : ''}
       ${rows ? `<ul class="dvList">${rows}</ul>` : ''}
       ${(d.n||{})[k] ? `<p class="dvMemo" style="white-space:pre-wrap">${esc(d.n[k])}</p>` : ''}
+      ${pics.length ? `<div class="dvPics">${pics.map(p => `<img class="dvPic" data-src="${esc(p)}" alt="">`).join('')}</div>` : ''}
     </article>`;
   }).join('');
   const memo = (d.n||{}).memo;
-  const memoHtml = memo ? `<article class="card dvCard"><div class="dvHead"><b>오늘 메모</b></div><p class="dvMemo">${esc(memo)}</p></article>` : '';
+  // 오늘 메모 카드에는 메모 글과, 오늘 메모·기타 칸 등 과목 밖에서 붙인 사진을 함께 보여요
+  const knownKeys = new Set([...DAY_S.map(x => x[0]), 'memo']);
+  const memoPics = [...((d.p||{}).memo || []), ...Object.keys(d.p||{}).filter(x => !knownKeys.has(x)).flatMap(x => d.p[x] || [])];
+  const memoHtml = memo || memoPics.length ? `<article class="card dvCard"><div class="dvHead"><b>오늘 메모</b></div>${memo ? `<p class="dvMemo" style="white-space:pre-wrap">${esc(memo)}</p>` : ''}${memoPics.length ? `<div class="dvPics">${memoPics.map(p => `<img class="dvPic" data-src="${esc(p)}" alt="">`).join('')}</div>` : ''}</article>` : '';
   return (parts || '<p class="mini">이 날 입력된 기록이 없어요.</p>') + memoHtml;
 }
 
@@ -1043,7 +1053,7 @@ async function addEntry(ds, k, ent){
   if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'done', pg: 0, tot: 0, sc, memo: '' }] };
+    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: k === 'm' ? 'start' : 'done', pg: 0, tot: 0, sc, memo: '' }] };
     return r;
   });
 }
@@ -1052,7 +1062,7 @@ async function addEntries(ds, k, ents){
   const withSc = ents.map(ent => {
     let sc = 0;
     if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
-    return { id: uid(), ref: ent.ref || '', title: ent.title || '', s: 'done', pg: 0, tot: 0, sc, memo: '' };
+    return { id: uid(), ref: ent.ref || '', title: ent.title || '', s: k === 'm' ? 'start' : 'done', pg: 0, tot: 0, sc, memo: '' };
   });
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
@@ -1146,7 +1156,9 @@ function openMaterialPicker(ds, k){
           const d = dupOf(r);
           if (d) { await addEntry(ds, k, { ref: cat + ':' + d.id, title: d.title }); closeModal(); renderDay(); return; }
           // 바코드 추가와 같은 흐름: 책 정보를 확인해 책나무에 저장하고, 일일기록에도 바로 넣어요
-          openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author, stage: '', pages: 0, series: '', memo: '', cover: '', score: 0 }, async id => {
+          // 표지·쪽수·글쓴이를 ISBN으로 미리 찾아 입력 창에 채워요 (바코드 추가와 같아요)
+          const extra = r.isbn ? await lookupBook(r.isbn).catch(() => ({})) : {};
+          openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: extra.pages || 0, series: '', memo: '', cover: extra.cover || '', score: 0 }, async id => {
             await addEntry(ds, k, { ref: cat + ':' + id, title: items[cat]?.[id]?.title || r.title }); closeModal(); renderDay();
           });
         };
@@ -1207,6 +1219,11 @@ $('v-day').addEventListener('click', async e => {
     const nv = old === v ? 0 : v;
     grp.dataset.v = nv;
     grp.querySelectorAll('button').forEach(x => x.classList.toggle('on', Number(x.dataset.star) <= nv));
+    dirty = true; return;
+  }
+  if (b.dataset.timerfix) {   // 정정: 이 과목의 시간을 0으로 비우고 다시 입력해요
+    const k = b.dataset.timerfix;
+    $('v-day').querySelector(`[data-h="${k}"]`).value = ''; $('v-day').querySelector(`[data-m="${k}"]`).value = '';
     dirty = true; return;
   }
   if (b.dataset.timer) {
