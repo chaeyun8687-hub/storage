@@ -96,6 +96,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .calD.sel i{background:#fff}
 .subjHead{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
 .timers button{min-height:32px}
+.timers button[data-timerfix]{background:#8a8a8a;border-color:#8a8a8a;color:#fff}
+.needT{background:#fff3c4;color:#8a5a00;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}
 .sub{font-size:15px;margin:14px 0 6px}
 .bookRow{display:flex;gap:10px;align-items:flex-start;padding:8px;background:var(--sub);border-radius:10px;margin-top:6px}
 .bookRow img{width:40px;height:54px;object-fit:cover;border-radius:4px;flex:none}
@@ -133,7 +135,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .stageList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .stageBtn{display:flex;justify-content:space-between;align-items:center;min-height:52px;text-align:left;gap:6px}
 .coverWrap{position:relative}
-.doneMark{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--pink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5}
+.doneMark{position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--pink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5}
 .doneMark.inline{position:static;flex:none;width:24px;height:24px}
 .doneMark.listen{background:#8aa4d6}
 .serCount{position:absolute;top:6px;right:6px;background:var(--ink);color:#fff;font-size:11px;padding:2px 7px;border-radius:999px;z-index:5}
@@ -423,7 +425,10 @@ async function photoUrl(path){
   if (!path) return '';
   if (/^https?:\/\//.test(path)) return path;
   if (!photoCache.has(path)) {
-    photoCache.set(path, sb.storage.from(BUCKET).createSignedUrl(path, 3600).then(r => r.data?.signedUrl || ''));
+    // 실패한 결과는 캐시에 남기지 않아요. 남기면 한 번 실패한 표지가 새로고침 전까지 계속 비어 보여요.
+    photoCache.set(path, sb.storage.from(BUCKET).createSignedUrl(path, 3600)
+      .then(r => { const u = r.data?.signedUrl || ''; if (!u) photoCache.delete(path); return u; })
+      .catch(() => { photoCache.delete(path); return ''; }));
   }
   return photoCache.get(path);
 }
@@ -889,7 +894,7 @@ function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
   return `<article class="card" data-k="${k}">
-    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
+    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}${!v && matList(ds,k).length ? '<span class="needT">시간을 입력하세요</span>' : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
@@ -1729,7 +1734,8 @@ function seriesLabel(name, it){
 async function hydrateCovers(box){
   for (const el of box.querySelectorAll('[data-cov]')) {
     const u = await photoUrl(el.dataset.cov);
-    if (u) el.innerHTML = `<img src="${esc(u)}" alt="표지">`;
+    // 이미지 주소가 깨졌거나 사이트가 막으면 "표지 없음"으로 바꿔 깨진 아이콘이 보이지 않게 해요
+    if (u) el.innerHTML = `<img src="${esc(u)}" alt="표지" onerror="this.parentNode.textContent='표지 없음'">`;
   }
 }
 
