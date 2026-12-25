@@ -172,6 +172,13 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dvCov{width:40px;height:56px;border-radius:4px;background:var(--sub);flex:none;overflow:hidden;display:grid;place-items:center;font-size:11px;color:var(--mute)}
 .dvCov img{width:100%;height:100%;object-fit:cover;display:block}
 .dvTxt{min-width:0;line-height:1.5}
+.scBadge{display:inline-block;margin-left:6px;padding:1px 9px;border:1px solid var(--pink);border-radius:999px;color:var(--pink);background:#fff;font-size:12px;font-weight:700;vertical-align:middle}
+.pgWrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px}
+.pgTbl{overflow-x:auto}
+.pgT{width:100%;border-collapse:collapse;font-size:13px}
+.pgT th,.pgT td{border:1px solid var(--line);padding:4px 6px;text-align:right;white-space:nowrap}
+.pgT th{background:var(--sub);text-align:center;font-weight:600}
+.pgT td:first-child{text-align:center;background:var(--sub)}
 .entName{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;text-align:left}
 .pRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 .pRow .grow{min-width:0}
@@ -627,7 +634,7 @@ function entryHtml(k, en, ds){
   const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
   const stg = it?.stage || en.stg || '';
   const sub = [it?.author || ''].filter(Boolean).join(' · ');
-  const prev = withPages && en.s !== 'done' ? prevPage(ds, en) : 0;
+  const prev = withPages && !en.pf ? prevPage(ds, en) : 0;
   const prevHint = prev ? `<div class="mini">이어서 ${prev + 1}쪽~ (이전 기록 ${prev}쪽까지)</div>` : '';
   return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
     <div class="entTop">
@@ -637,7 +644,7 @@ function entryHtml(k, en, ds){
         ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
           ${withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
-          ${withPages ? `<input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="${prev ? prev + 1 : '현재'}" aria-label="현재 쪽" style="width:6em"><span class="mini">쪽 /</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:6em"><span class="mini">쪽</span>` : ''}
+          ${withPages ? `<input type="number" min="0" data-entpf value="${en.pf || (prev ? prev + 1 : '')}" placeholder="시작" aria-label="시작 쪽" style="width:5.5em"><span class="mini">~</span><input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="끝" aria-label="끝 쪽" style="width:5.5em"><span class="mini">쪽 · 전체</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:5.5em"><span class="mini">쪽</span>` : ''}
         </div>` : ''}
         ${prevHint}
         ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span><select data-entrate aria-label="평점">${rateSel(en.sc)}</select></div>` : ''}
@@ -698,6 +705,11 @@ function analysisHtml(ds){
 }
 
 let dayView = false; // 일일기록 보기 모드(입력칸 숨김)
+// 쪽수: 시작~끝 (시작을 안 적었으면 1쪽부터로 봐요)
+const pagesRange = en => { const to = Number(en.pg) || 0; return to ? `${Number(en.pf) || 1}~${to}쪽` : ''; };
+const pagesRead = en => { const to = Number(en.pg) || 0; return to ? Math.max(0, to - (Number(en.pf) || 1) + 1) : 0; };
+// 학년 표시: 2026 → 초5, 2028 → 중1
+const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
 function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
@@ -707,9 +719,9 @@ function dayViewHtml(ds, d){
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
-      const pg = Number(en.pg) > 0 ? `<span class="mini">${Number(en.pg)}${Number(en.tot) > 0 ? '/' + Number(en.tot) : ''}쪽</span>` : '';
+      const pg = pagesRange(en) ? `<span class="mini">${pagesRange(en)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
-      const rate = en.sc ? ` <b>${en.sc}점</b>` : '';
+      const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
     }).join('');
     return `<article class="card dvCard">
@@ -769,7 +781,7 @@ function collectDay(){
     out.mat[el.dataset.k].push({
       id: el.dataset.id, ref: el.dataset.ref, title: el.dataset.title,
       s: q('[data-ents]')?.value || 'reading',
-      pg: num(q('[data-entpg]')?.value), tot: num(q('[data-enttot]')?.value),
+      pf: num(q('[data-entpf]')?.value), pg: num(q('[data-entpg]')?.value), tot: num(q('[data-enttot]')?.value),
       sc: Number(q('[data-entrate]')?.value) || 0,
       memo: '',
     });
@@ -1376,7 +1388,7 @@ function openItemDetail(cat, id){
       </div>
     </div>
     <h3 class="sub">${isVid ? '본 날짜' : '읽은 날짜'} · 일일기록 연동</h3>
-    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : h.pg + (h.tot ? '/' + h.tot : '') + '쪽'}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
+    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
   $('dEdit').onclick = () => openItemForm(cat, it);
@@ -1658,7 +1670,7 @@ function openMomBookDetail(id){
     <div class="row" style="margin-top:12px"><b class="grow">독서 기록</b><button class="primary sm" id="mbRead">기록 추가</button></div>
     <div class="momReads">${s.reads.map(r => `
       <div class="momRead">
-        <div><b>${esc(r.date)}</b>${r.page ? ' · ' + esc(r.page) + '쪽까지' : ''}${r.rating ? ' <span class="stars">' + '★'.repeat(r.rating) + '</span>' : ''}</div>
+        <div><b>${esc(r.date)}</b>${r.page ? ' · ' + esc(r.from || 1) + '~' + esc(r.page) + '쪽' : ''}${r.rating ? ' <span class="stars">' + '★'.repeat(r.rating) + '</span>' : ''}</div>
         ${r.memo ? `<div class="mini" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
         <div class="row"><button class="sm" data-mbr-edit="${esc(r.rid)}">수정</button><button class="sm" data-mbr-del="${esc(r.rid)}">삭제</button></div>
       </div>`).join('') || '<p class="mini">아직 읽은 기록이 없어요.</p>'}</div>
@@ -1685,7 +1697,7 @@ function openMomReadForm(bookId, rid){
   openModal(`
     <div class="row"><h3 class="grow">${r ? '기록 수정' : '독서 기록 추가'} · ${esc(b.title || '')}</h3><button class="sm" id="mClose">닫기</button></div>
     <label>읽은 날<input type="date" id="mrDate" value="${esc(r?.date || iso(today()))}"></label>
-    <label>어디까지 읽었나요 (쪽)<input type="number" min="0" inputmode="numeric" id="mrPage" value="${esc(r?.page ?? '')}"></label>
+    <div class="row"><label class="grow">몇 쪽부터<input type="number" min="0" inputmode="numeric" id="mrFrom" value="${esc(r?.from ?? '')}"></label><label class="grow">몇 쪽까지<input type="number" min="0" inputmode="numeric" id="mrPage" value="${esc(r?.page ?? '')}"></label></div>
     <label>평점<select id="mrRate">${RATE_OPTS}</select></label>
     <label>메모<textarea id="mrMemo" maxlength="1000">${esc(r?.memo || '')}</textarea></label>
     <div class="row"><button class="primary" id="mrSave">저장</button><span class="mini" id="mrMsg"></span></div>`);
@@ -1694,7 +1706,7 @@ function openMomReadForm(bookId, rid){
   $('mrSave').onclick = async () => {
     const date = $('mrDate').value;
     if (!date) { $('mrMsg').textContent = '날짜를 골라 주세요.'; return; }
-    const rec = { rid: r?.rid || uid(), date, page: Number($('mrPage').value) || 0, rating: Number($('mrRate').value) || 0, memo: $('mrMemo').value.trim() };
+    const rec = { rid: r?.rid || uid(), date, from: Number($('mrFrom').value) || 0, page: Number($('mrPage').value) || 0, rating: Number($('mrRate').value) || 0, memo: $('mrMemo').value.trim() };
     b.reads = (b.reads || []).filter(x => x.rid !== rec.rid).concat(rec);
     if (await saveMomBooks()) openMomBookDetail(bookId);
   };
@@ -1867,6 +1879,38 @@ function finishedBooks(){
              series: it ? seriesName(it) : '', stage: it?.stage || '' };
   });
 }
+// 쪽수보기: 한글책·영어책을 단계별, 연도별로 읽은 쪽수를 세요 (영어책은 집중듣기 쪽수도 포함)
+function pageStatCard(){
+  const acc = { kbook: {}, ebook: {} };
+  for (const ds of Object.keys(days)) for (const [k] of DAY_S) {
+    if (!['k','e','f'].includes(k)) continue;
+    for (const en of matList(ds, k)) {
+      const pages = pagesRead(en); if (!pages) continue;
+      const cat = en.ref ? en.ref.split(':')[0] : SRC[k];
+      if (cat !== 'kbook' && cat !== 'ebook') continue;
+      const it = en.ref ? (items[cat] || {})[en.ref.split(':')[1]] : null;
+      const stg = (it?.stage || en.stg || '').trim() || '-', y = ds.slice(0,4);
+      const row = acc[cat][stg] ||= {};
+      row[y] = (row[y] || 0) + pages;
+    }
+  }
+  const years = Object.values(acc).flatMap(o => Object.values(o).flatMap(r => Object.keys(r)).map(Number));
+  const yMin = Math.min(2025, ...years), yMax = Math.max(2029, ...years);
+  const ys = []; for (let y = yMin; y <= yMax; y++) ys.push(y);
+  const KBASE = [...Array(10)].map((_, i) => `JK${10 - i}`).concat(['JK-']);
+  const EBASE = [...Array(10)].map((_, i) => `J${10 - i}`).concat(['J-']);
+  const tot = r => Object.values(r || {}).reduce((a, b) => a + b, 0);
+  const fmt = v => v ? v.toLocaleString('ko-KR') : '-';
+  const table = (cat, base, label, color) => {
+    const extra = Object.keys(acc[cat]).filter(x => !base.includes(x)).sort();
+    const rows = [...base, ...extra];
+    return `<div class="pgTbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 쪽수</th>${ys.map(y => `<th>${y}<br><span class="mini">${gradeOf(y)}</span></th>`).join('')}</tr></thead><tbody>${rows.map(x => {
+      const r = acc[cat][x];
+      return `<tr><td>${esc(x)}</td><td>${fmt(tot(r))}</td>${ys.map(y => `<td>${fmt(r?.[y])}</td>`).join('')}</tr>`;
+    }).join('')}</tbody></table></div>`;
+  };
+  return `<div class="card"><h3 style="margin:0 0 8px;font-size:16px">쪽수보기 (단계·연도별)</h3><div class="pgWrap">${table('kbook', KBASE, '한글책', '#6fa86e')}${table('ebook', EBASE, '영어책', '#6f93cf')}</div><p class="mini">일일기록의 시작~끝 쪽으로 계산해요. 같은 날 여러 번 기록하면 합산해요.</p></div>`;
+}
 function renderBookStat(){
   const all = finishedBooks();
   const ys = all.filter(b => b.date.startsWith(String(bsYr)));
@@ -1881,6 +1925,7 @@ function renderBookStat(){
   const sum = (label, v) => `<div class="bsSum"><span class="mini">${label}</span><b>${v}</b></div>`;
   $('v-bookstat').innerHTML = `
     <div class="dayNav"><button class="sm" data-by="-1">◀</button><h2>${bsYr}년 읽은 책 분석</h2><button class="sm" data-by="1">▶</button></div>
+    ${pageStatCard()}
     <div class="card">
       <div class="bsSums">
         ${sum('한글책', cnt('kbook') + '권')}${sum('영어책', cnt('ebook') + '권')}${sum('영어영상', cnt('videos') + '편')}
