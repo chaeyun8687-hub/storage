@@ -247,7 +247,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;margin-right:14px}
 .anaT .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pink);border-radius:4px}
 .anaT .bar i.part{background:#c9c9c9}
-.anaT .bar i.over::after{content:'';position:absolute;left:100%;top:0;bottom:0;width:10px;background:#e8457a;clip-path:polygon(0 0,100% 50%,0 100%)}
+.anaT .bar i.over{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%)}
 .anaT .barCell b{margin-left:6px;font-size:13px}
 .anaT tr.tot th,.anaT tr.tot td{font-weight:700;background:var(--sub)}
 .anaT tr.sub th,.anaT tr.sub td{background:#fff3f7}
@@ -907,7 +907,7 @@ function analysisHtml(ds){
   // 막대: 트랙 전체가 100%. 100% 미만은 비율만큼만 채워요. 100%를 넘으면 채움은 트랙 끝에서 멈추고,
   // 트랙 오른쪽에 비워 둔 여백(14px)에 화살표 끝을 그려요. 글씨(%)는 여백 뒤에서 시작해 가려지지 않아요.
   const barCell = p => {
-    const w = p >= 100 ? '100%' : `${p}%`;
+    const w = p > 100 ? 'calc(100% + 10px)' : p === 100 ? '100%' : `${p}%`;
     return `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${w}"></i></div><b>${p}%</b></td>`;
   };
   const todayRows = DAY_S.map(([k,n], i) => {
@@ -952,7 +952,7 @@ function dayViewHtml(ds, d){
       const pg = pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
-      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
+      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
     }).join('');
     const thumbs = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
@@ -1081,7 +1081,7 @@ function openMaterialPicker(ds, k){
     <div class="row"><h3 class="grow">${label} 자료 추가</h3><button class="sm" id="mClose">닫기</button></div>
     <div class="row">
       ${canBarcode ? '<button class="primary" id="mBar">바코드로 추가</button>' : ''}
-      ${canSearch ? '<button id="mSrchToggle">책 검색</button>' : ''}
+      ${canSearch ? '<button id="mSrchToggle">책검색으로 추가</button>' : ''}
     </div>
     ${canSearch ? `<div id="mSrch" class="hidden">
       <div class="row"><input id="mKw" placeholder="책 제목 (국립중앙도서관 검색)"><button id="mKwOk">검색</button></div>
@@ -1137,9 +1137,10 @@ function openMaterialPicker(ds, k){
           const r = results[Number(b.dataset.nl)];
           const d = dupOf(r);
           if (d) { await addEntry(ds, k, { ref: cat + ':' + d.id, title: d.title }); closeModal(); renderDay(); return; }
-          const it = { id: uid(), isbn: r.isbn, stage: '', title: r.title, author: r.author, pages: 0, series: '', memo: '', cover: '', score: 0, created: Date.now() };
-          if (!await saveItem(cat, it)) return;
-          await addEntry(ds, k, { ref: cat + ':' + it.id, title: it.title }); closeModal(); renderDay();
+          // 바코드 추가와 같은 흐름: 책 정보를 확인해 책나무에 저장하고, 일일기록에도 바로 넣어요
+          openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author, stage: '', pages: 0, series: '', memo: '', cover: '', score: 0 }, async id => {
+            await addEntry(ds, k, { ref: cat + ':' + id, title: items[cat]?.[id]?.title || r.title }); closeModal(); renderDay();
+          });
         };
       } catch (err) { $('mMsg').textContent = '검색하지 못했어요: ' + err.message; }
     };
@@ -1810,7 +1811,7 @@ function openBookSearch(cat){
   };
   $('bsYes').onclick = () => window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent($('bsKw').value.trim()), '_blank', 'noopener');
 }
-function openItemForm(cat, it, pre){
+function openItemForm(cat, it, pre, done){
   const x = it || pre || {}, isBook = cat !== 'videos';
   openModal(`
     <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
@@ -1868,7 +1869,7 @@ function openItemForm(cat, it, pre){
       closeModal(); renderItems(cat); renderItems(newCat);
       return;
     }
-    if (await saveItem(cat, item)) { closeModal(); renderItems(cat); }
+    if (await saveItem(cat, item)) { closeModal(); if (done) done(id); else renderItems(cat); }
     else $('fMsg').textContent = '';
   };
 }
@@ -2673,7 +2674,24 @@ $('v-settings').addEventListener('change', async e => {
     msg.textContent = 'PDF를 읽지 못했어요: ' + err.message;
   }
 });
-$('v-settings').addEventListener('click', e => {
+$('v-settings').addEventListener('click', async e => {
+  if (e.target.id === 'j3Btn') {
+    const list = Object.values(items.kbook || {}).filter(x => String(x.stage || '').trim().toUpperCase() === 'J3');
+    if (!list.length) { $('j3Msg').textContent = '옮길 J3 한글책이 없어요.'; return; }
+    if (!confirm(`J3 한글책 ${list.length}권을 영어책으로 옮길까요?`)) return;
+    $('j3Msg').textContent = '옮기는 중이에요…';
+    let moved = 0, skipped = 0;
+    for (const it of list) {
+      if (findDup('ebook', it.isbn, it.title, it.author || '')) { skipped++; continue; }
+      if (!await saveItem('ebook', { ...it })) break;
+      await moveBookRefs('kbook', it.id, 'ebook');
+      if (!await removeItem('kbook', it.id)) break;
+      moved++;
+    }
+    $('j3Msg').textContent = `J3 ${moved}권을 영어책으로 옮겼어요${skipped ? `. 영어책에 같은 책이 있어 ${skipped}권은 그대로 두었어요` : ''}.`;
+    renderItems('kbook'); renderItems('ebook');
+    return;
+  }
   if (e.target.id === 'nopBtn') {
     const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !Number(x.pages)).map(x => ({ ...x, cat })))
       .sort((a, b) => a.cat.localeCompare(b.cat) || String(a.stage || '').localeCompare(String(b.stage || ''), 'ko') || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
@@ -2729,6 +2747,10 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
       <div id="nopList" style="margin-top:10px"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">J3 한글책을 영어책으로 옮기기</h2>
+      <p class="mini" style="margin:0 0 10px">책나무 한글책 중 단계가 J3인 책을 모두 영어책으로 옮겨요. 일일기록의 한글책읽기 기록도 영어책읽기로 함께 옮겨요. 영어책에 같은 책이 있으면 그 책은 그대로 둬요.</p>
+      <button class="sm" id="j3Btn">J3 한글책 옮기기</button>
+      <p class="msg" id="j3Msg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
