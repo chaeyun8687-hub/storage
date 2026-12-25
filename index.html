@@ -904,11 +904,13 @@ function analysisHtml(ds){
   // Today: 달성률은 막대로 (100%를 넘으면 막대도 길어져요)
   const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(planOn(ds)[k])));
   const tPlan = planOf(ALL), tAct = sumK(ds, ALL);
-  const scale = Math.max(100, ...todayPcts);   // 가장 높은 달성률이 막대 끝까지 가요
-  const barCell = (p, sc = 100) => `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${(p / sc * 100).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
+  // 막대: 100%는 고정된 위치(90%)에서 끝나고, 100%를 넘으면 그 뒤로 늘어나 150%에서 끝(화살표)까지 가요.
+  const B = 90;
+  const barW = p => p >= 100 ? B + (Math.min(p, 150) - 100) / 50 * (100 - B) : p / 100 * B;
+  const barCell = p => `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${barW(p).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
   const todayRows = DAY_S.map(([k,n], i) => {
     const pl = num(planOn(ds)[k]), ac = val(ds,k);
-    return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i], scale)}</tr>`;
+    return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i])}</tr>`;
   }).join('') + `<tr class="tot"><th>합계</th><td>${fmtHM(tPlan)}</td><td>${fmtHM(tAct)}</td><td class="barCell"></td></tr>`;
   // Weekly: 월~일 기록, 주간 합계, 일평균, 계획, 달성률
   const wRow = (n, ks, cls='') => {
