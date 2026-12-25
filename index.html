@@ -31,6 +31,9 @@ textarea{min-height:70px;resize:vertical}
 .mini{font-size:13px;color:var(--mute)}
 .msg{font-size:14px;color:var(--pink);min-height:1.3em;margin:6px 0 0}
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.tbl table th,.tbl table td{border-right:1px solid var(--line)}
+.tbl table th:last-child,.tbl table td:last-child{border-right:0}
+.pgSec .tbl{border:0}
 table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
 th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:right}
 th{background:var(--sub);text-align:center;font-weight:500;color:var(--mute)}
@@ -706,8 +709,10 @@ function analysisHtml(ds){
 
 let dayView = false; // 일일기록 보기 모드(입력칸 숨김)
 // 쪽수: 시작~끝 (시작을 안 적었으면 1쪽부터로 봐요)
-const pagesRange = en => { const to = Number(en.pg) || 0; return to ? `${Number(en.pf) || 1}~${to}쪽` : ''; };
-const pagesRead = en => { const to = Number(en.pg) || 0; return to ? Math.max(0, to - (Number(en.pf) || 1) + 1) : 0; };
+// 시작 쪽: 저장된 값이 없으면 그 전 기록의 다음 쪽(입력칸에 미리 보이는 값과 같아요)
+const pfOf = (en, ds) => Number(en.pf) || (prevPage(ds, en) + 1) || 1;
+const pagesRange = (en, ds) => { const to = Number(en.pg) || 0; return to ? `${pfOf(en, ds)}~${to}쪽` : ''; };
+const pagesRead = (en, ds) => { const to = Number(en.pg) || 0; return to ? Math.max(0, to - pfOf(en, ds) + 1) : 0; };
 // 학년 표시: 2026 → 초5, 2028 → 중1
 const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
@@ -719,7 +724,7 @@ function dayViewHtml(ds, d){
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
-      const pg = pagesRange(en) ? `<span class="mini">${pagesRange(en)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
+      const pg = pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
@@ -1388,7 +1393,7 @@ function openItemDetail(cat, id){
       </div>
     </div>
     <h3 class="sub">${isVid ? '본 날짜' : '읽은 날짜'} · 일일기록 연동</h3>
-    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
+    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h, h.ds) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
   $('dEdit').onclick = () => openItemForm(cat, it);
@@ -1879,37 +1884,71 @@ function finishedBooks(){
              series: it ? seriesName(it) : '', stage: it?.stage || '' };
   });
 }
-// 쪽수보기: 한글책·영어책을 단계별, 연도별로 읽은 쪽수를 세요 (영어책은 집중듣기 쪽수도 포함)
-function pageStatCard(){
-  const acc = { kbook: {}, ebook: {} };
+// 통계 표: 쪽수/권수 를 구간(연도별·월별)마다 따로 고를 수 있어요
+const ST_UI = { y: 'pages', kbook: 'pages', ebook: 'pages' };
+const KBASE = [...Array(10)].map((_, i) => `JK${10 - i}`).concat(['JK-']);
+const EBASE = [...Array(10)].map((_, i) => `J${10 - i}`).concat(['J-']);
+// 단계 × 월(YYYY-MM) 으로 쪽수와 권수를 모아요. 권수는 완료한 날이 속한 달에 세요.
+function collectStats(){
+  const out = { kbook: { pages: {}, books: {} }, ebook: { pages: {}, books: {} } };
+  const add = (cat, metric, stg, ym, n) => { const r = out[cat][metric][stg] ||= {}; r[ym] = (r[ym] || 0) + n; };
   for (const ds of Object.keys(days)) for (const [k] of DAY_S) {
     if (!['k','e','f'].includes(k)) continue;
     for (const en of matList(ds, k)) {
-      const pages = pagesRead(en); if (!pages) continue;
+      const pages = pagesRead(en, ds); if (!pages) continue;
       const cat = en.ref ? en.ref.split(':')[0] : SRC[k];
       if (cat !== 'kbook' && cat !== 'ebook') continue;
       const it = en.ref ? (items[cat] || {})[en.ref.split(':')[1]] : null;
-      const stg = (it?.stage || en.stg || '').trim() || '-', y = ds.slice(0,4);
-      const row = acc[cat][stg] ||= {};
-      row[y] = (row[y] || 0) + pages;
+      add(cat, 'pages', (it?.stage || en.stg || '').trim() || '-', ds.slice(0,7), pages);
     }
   }
-  const years = Object.values(acc).flatMap(o => Object.values(o).flatMap(r => Object.keys(r)).map(Number));
-  const yMin = Math.min(2025, ...years), yMax = Math.max(2029, ...years);
-  const ys = []; for (let y = yMin; y <= yMax; y++) ys.push(y);
-  const KBASE = [...Array(10)].map((_, i) => `JK${10 - i}`).concat(['JK-']);
-  const EBASE = [...Array(10)].map((_, i) => `J${10 - i}`).concat(['J-']);
-  const tot = r => Object.values(r || {}).reduce((a, b) => a + b, 0);
-  const fmt = v => v ? v.toLocaleString('ko-KR') : '-';
-  const table = (cat, base, label, color) => {
-    const extra = Object.keys(acc[cat]).filter(x => !base.includes(x)).sort();
-    const rows = [...base, ...extra];
-    return `<div class="pgTbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 쪽수</th>${ys.map(y => `<th>${y}<br><span class="mini">${gradeOf(y)}</span></th>`).join('')}</tr></thead><tbody>${rows.map(x => {
-      const r = acc[cat][x];
-      return `<tr><td>${esc(x)}</td><td>${fmt(tot(r))}</td>${ys.map(y => `<td>${fmt(r?.[y])}</td>`).join('')}</tr>`;
+  for (const bk of finishedBooks()) {
+    if (bk.cat !== 'kbook' && bk.cat !== 'ebook') continue;
+    add(bk.cat, 'books', (bk.stage || '').trim() || '-', bk.date.slice(0,7), 1);
+  }
+  return out;
+}
+const sumVals = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+const fmtN = v => v ? v.toLocaleString('ko-KR') : '-';
+const metricBtns = sec => `<div class="row" style="margin:0 0 8px"><button type="button" class="sm ${ST_UI[sec] === 'pages' ? 'primary' : ''}" data-sec="${sec}" data-smet="pages">쪽수</button><button type="button" class="sm ${ST_UI[sec] === 'books' ? 'primary' : ''}" data-sec="${sec}" data-smet="books">권수</button></div>`;
+function statCards(){
+  const st = collectStats();
+  const yms = Object.values(st).flatMap(o => Object.values(o).flatMap(m => Object.values(m).flatMap(r => Object.keys(r))));
+  const now = new Date(), nowYm = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  // 연도별 표
+  const years = [...new Set(yms.map(x => x.slice(0,4)).concat(['2025','2026','2027','2028','2029']))].sort();
+  const yTable = (cat, label, color) => {
+    const m = ST_UI.y, base = cat === 'kbook' ? KBASE : EBASE;
+    const rowsKeys = [...base, ...Object.keys(st[cat][m]).filter(x => !base.includes(x)).sort()];
+    const yv = (r, y) => Object.keys(r || {}).filter(ym => ym.startsWith(y)).reduce((a, ym) => a + r[ym], 0);
+    return `<div class="tbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 ${m === 'pages' ? '쪽수' : '권수'}</th>${years.map(y => `<th>${y}<br><span class="mini">${gradeOf(Number(y))}</span></th>`).join('')}</tr></thead><tbody>${rowsKeys.map(x => {
+      const r = st[cat][m][x];
+      return `<tr><td>${esc(x)}</td><td>${fmtN(sumVals(r))}</td>${years.map(y => `<td>${fmtN(yv(r, y))}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table></div>`;
   };
-  return `<div class="card"><h3 style="margin:0 0 8px;font-size:16px">쪽수보기 (단계·연도별)</h3><div class="pgWrap">${table('kbook', KBASE, '한글책', '#6fa86e')}${table('ebook', EBASE, '영어책', '#6f93cf')}</div><p class="mini">일일기록의 시작~끝 쪽으로 계산해요. 같은 날 여러 번 기록하면 합산해요.</p></div>`;
+  const yearCard = `<div class="card pgSec"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0;font-size:16px">${ST_UI.y === 'pages' ? '쪽수' : '권수'}보기 (단계·연도별)</h3>${metricBtns('y')}</div>
+    <div class="pgWrap">${yTable('kbook', '한글책', '#6fa86e')}${yTable('ebook', '영어책', '#6f93cf')}</div></div>`;
+  // 월별 표 (단계 × 월, 연도 묶음)
+  const monthCard = (cat, label, color) => {
+    const m = ST_UI[cat], base = cat === 'kbook' ? KBASE : EBASE;
+    const mine = Object.keys(st[cat][m]).map(x => x);
+    const ymsCat = Object.values(st[cat][m]).flatMap(r => Object.keys(r)).concat([nowYm]).sort();
+    const first = ymsCat[0], last = ymsCat[ymsCat.length - 1];
+    const months = [];
+    let [y, mo] = first.split('-').map(Number); const [ly, lm] = last.split('-').map(Number);
+    while (y < ly || (y === ly && mo <= lm)) { months.push(`${y}-${String(mo).padStart(2,'0')}`); if (++mo > 12) { mo = 1; y++; } }
+    const groups = []; for (const ym of months) { const yy = ym.slice(0,4); if (!groups.length || groups[groups.length-1][0] !== yy) groups.push([yy, 0]); groups[groups.length-1][1]++; }
+    const rowsKeys = [...base, ...mine.filter(x => !base.includes(x)).sort()];
+    return `<div class="card pgSec"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0;font-size:16px">${label} 월별 기록 (${m === 'pages' ? '쪽수' : '권수'})</h3>${metricBtns(cat)}</div>
+      <div class="tbl"><table class="pgT"><thead>
+        <tr><th rowspan="2" style="background:${color};color:#fff">단계</th>${groups.map(([yy, n]) => `<th colspan="${n}">${yy}년</th>`).join('')}<th rowspan="2">계${m === 'pages' ? '(쪽)' : '(권)'}</th></tr>
+        <tr>${months.map(ym => `<th>${Number(ym.slice(5))}월</th>`).join('')}</tr>
+      </thead><tbody>${rowsKeys.map(x => {
+        const r = st[cat][m][x];
+        return `<tr><td>${esc(x)}</td>${months.map(ym => `<td>${fmtN(r?.[ym])}</td>`).join('')}<td><b>${fmtN(sumVals(r))}</b></td></tr>`;
+      }).join('')}</tbody></table></div></div>`;
+  };
+  return yearCard + monthCard('kbook', '한글책', '#6fa86e') + monthCard('ebook', '영어책', '#6f93cf');
 }
 function renderBookStat(){
   const all = finishedBooks();
@@ -1925,7 +1964,7 @@ function renderBookStat(){
   const sum = (label, v) => `<div class="bsSum"><span class="mini">${label}</span><b>${v}</b></div>`;
   $('v-bookstat').innerHTML = `
     <div class="dayNav"><button class="sm" data-by="-1">◀</button><h2>${bsYr}년 읽은 책 분석</h2><button class="sm" data-by="1">▶</button></div>
-    ${pageStatCard()}
+    ${statCards()}
     <div class="card">
       <div class="bsSums">
         ${sum('한글책', cnt('kbook') + '권')}${sum('영어책', cnt('ebook') + '권')}${sum('영어영상', cnt('videos') + '편')}
@@ -1950,6 +1989,8 @@ function renderBookStat(){
     </div>`;
 }
 $('v-bookstat').addEventListener('click', e => {
+  const mb = e.target.closest('[data-smet]');
+  if (mb) { ST_UI[mb.dataset.sec] = mb.dataset.smet; return renderBookStat(); }
   const b = e.target.closest('[data-by]'); if (!b) return;
   bsYr += Number(b.dataset.by); renderBookStat();
 });
