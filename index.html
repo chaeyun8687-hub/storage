@@ -114,7 +114,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .subnav button{min-height:34px;font-size:14px;border-radius:16px}
 .subnav button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 @media (max-width:640px){.dayTop{grid-template-columns:1fr}}
-.gridS{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.gridS{display:grid;gap:10px;grid-template-columns:repeat(8,minmax(0,1fr))}
 .bkS{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
 .bkS .cv{width:100%;aspect-ratio:2/3;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
 .bkS .cv img{width:100%;height:100%;object-fit:cover}
@@ -213,6 +213,11 @@ tr.tot td{background:var(--sub);font-weight:700}
 .pager button:disabled{color:var(--mute);opacity:.4;cursor:default}
 .pager .pgNum{min-width:30px;font-weight:700;color:var(--mute)}
 .pager .pgNum.on{background:var(--ink);color:#fff}
+.forest{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin-top:14px;align-items:end}
+.treeCell{margin:0;text-align:center}
+.treeCell svg{width:100%;height:auto;display:block}
+.treeCell figcaption{font-size:11px;font-weight:700;color:var(--ink);min-height:14px}
+@media (max-width:640px){.forest{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .toTop{position:fixed;right:16px;bottom:20px;width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:20px;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40;padding:0}
 .toTop.show{opacity:.9;pointer-events:auto}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
@@ -1034,7 +1039,7 @@ function openMaterialPicker(ds, k){
   const cat = SRC[k], label = DAY_S.find(([x]) => x === k)[1];
   const canBarcode = cat === 'kbook' || cat === 'ebook' || cat === 'math';
   const canSearch = k === 'k';
-  const list = Object.values(items[cat] || {}).sort((a,b) => (a.stage||'').localeCompare(b.stage||'', 'en', {numeric:true}));
+  const list = Object.values(items[cat] || {}).sort(cmpItems);
   openModal(`
     <div class="row"><h3 class="grow">${label} 자료 추가</h3><button class="sm" id="mClose">닫기</button></div>
     <div class="row">
@@ -1498,6 +1503,10 @@ const seriesVol = it => {
   return m ? Number(m[1]) : 9999;
 };
 const stageCmp = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
+// 목록 정렬: 단계 → 시리즈(또는 제목) → 권 번호 → 제목
+const baseKey = x => seriesName(x) || (x.title || '').replace(/\s*\d+\s*$/, '').trim();
+const cmpItems = (a, b) => stageCmp(a.stage || '-', b.stage || '-') || baseKey(a).localeCompare(baseKey(b), 'ko')
+  || (seriesVol(a) - seriesVol(b)) || String(a.title || '').localeCompare(String(b.title || ''), 'en', { numeric: true }) || (a.created || 0) - (b.created || 0);
 
 // 일일기록을 한 번 훑어서 항목별 읽음·시청 여부를 만들어요.
 function readIndex(){
@@ -1565,7 +1574,7 @@ function stageMap(list){
 let curEff = null;
 function renderList(cat){
   const st = listState[cat], out = $('lst-' + cat);
-  const list = Object.values(items[cat] || {}).sort((a,b) => stageCmp(a.stage||'-', b.stage||'-') || (a.created||0) - (b.created||0));
+  const list = Object.values(items[cat] || {}).sort(cmpItems);
   const idx = readIndex(), q = st.q.trim().toLowerCase();
   const eff = stageMap(list); curEff = eff;
   const counts = {};
@@ -1901,52 +1910,89 @@ $('v-bingo').addEventListener('click', e => {
   const b = e.target.closest('[data-bc]'); if (b) openBingoCell(Number(b.dataset.bc));
 });
 
-// 영어책 천 권 읽기: 목표 권수와 기간을 정하면, 일일기록의 영어책 완독 기록을 세어요.
-let thousandCfg = null;
+// 영어책 천 권 읽기: 나무 10그루 × 100권. 기간은 시작일부터 100일이에요.
+// 과거 기록은 lib/ebook-history.json 에서 읽고, 그 뒤의 영어책 완독은 일일기록에서 더해요.
+const TH_GOAL = 1000, TH_PER = 100, TH_DAYS = 100, TH_DEFAULT_START = '2026-11-08';
+const TREE_COLORS = ['#e53935','#fdd835','#7cb342','#f48fb1','#fb8c00','#8e24aa','#29b6f6','#00897b','#ff7043','#5c6bc0'];
+let thHistory = null;
 const dayDiff = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
+const thKey = (t, d) => String(t || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '') + '|' + d;
+async function loadThHistory(){
+  if (!thHistory) {
+    try { thHistory = await fetch('./lib/ebook-history.json', { cache: 'no-cache' }).then(r => r.json()); }
+    catch { thHistory = []; }
+  }
+  return thHistory;
+}
+// 열매 자리: 나무마다 고정된 시드로 만들어 항상 같은 자리에 찍혀요.
+function treeSpots(seed){
+  let s = seed * 9973 + 17;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pts = [], rx = 36, ry = 33, cx = 50, cy = 46;
+  let minD = 6.2, tries = 0;
+  while (pts.length < TH_PER) {
+    const x = cx + (rnd() * 2 - 1) * rx, y = cy + (rnd() * 2 - 1) * ry;
+    if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1) continue;
+    if (pts.every(p => Math.hypot(p[0] - x, p[1] - y) >= minD)) pts.push([x, y]);
+    if (++tries % 3000 === 0) minD *= 0.92;
+  }
+  return pts;
+}
+const TREE_SPOTS = Array.from({ length: 10 }, (_, i) => treeSpots(i + 1));
+function treeSvg(i, cnt){
+  const on = cnt > 0, col = TREE_COLORS[i];
+  const fruits = on ? TREE_SPOTS[i].slice(0, cnt).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.7" fill="${col}" stroke="#fff" stroke-width=".6"/>`).join('') : '';
+  return `<svg viewBox="0 0 100 120" aria-hidden="true">
+    <rect x="44" y="80" width="12" height="32" rx="3" fill="${on ? '#8d6e63' : '#d6d6d6'}"/>
+    <ellipse cx="50" cy="46" rx="42" ry="38" fill="${on ? '#e3f2d6' : 'none'}" stroke="${on ? '#8bc34a' : '#c4c4c4'}" stroke-width="1.6"/>
+    ${fruits}
+  </svg>`;
+}
 async function renderThousand(){
   const box = $('v-ebook1000');
   box.innerHTML = `<div class="card"><p class="mini">불러오는 중…</p></div>`;
-  thousandCfg = (await getSetting('ebook1000')) || {};
-  const goal = num(thousandCfg.goal) || 1000;
-  const start = thousandCfg.start || iso(today());
-  const end = thousandCfg.end || iso(addD(today(), 364));
-  const books = [];
+  const cfg = (await getSetting('ebook1000')) || {};
+  const start = cfg.start || TH_DEFAULT_START;
+  const end = iso(addD(parse(start), TH_DAYS - 1));
+  const hist = (await loadThHistory()).filter(h => h.date >= start && h.date <= end);
+  const histKeys = new Set(hist.map(h => thKey(h.title, h.date)));
+  const dayBooks = [];
   for (const ds of Object.keys(days).sort()) {
     if (ds < start || ds > end) continue;
-    for (const en of matList(ds, 'e')) if (en.s === 'done') books.push({ ...en, ds });
+    for (const en of matList(ds, 'e')) {
+      if (en.s === 'done' && !histKeys.has(thKey(en.title, ds))) dayBooks.push({ no: '', title: en.title || '', author: '', pages: 0, date: ds });
+    }
   }
-  const n = books.length, pctDone = pct(n, goal);
+  const books = [...hist, ...dayBooks].sort((a, b) => a.date.localeCompare(b.date) || (num(a.no) - num(b.no)));
+  const n = books.length, pctDone = pct(n, TH_GOAL);
   const todayS = iso(today());
   const daysLeft = todayS > end ? 0 : dayDiff(todayS, end) + 1;
-  const remain = Math.max(0, goal - n);
+  const remain = Math.max(0, TH_GOAL - n);
   const perDay = daysLeft ? (remain / daysLeft) : 0;
-  const stars = v => v ? '★'.repeat(v) + '☆'.repeat(5 - v) : '-';
+  const trees = Array.from({ length: 10 }, (_, i) => Math.min(TH_PER, Math.max(0, n - i * TH_PER)));
   box.innerHTML = `
     <div class="card">
-      <h2 style="margin:0 0 8px;font-size:19px">영어책 천 권 읽기</h2>
-      <div class="row">
-        <label class="grow">목표 권수<input id="thGoal" type="number" min="1" value="${goal}"></label>
+      <div class="row"><h2 style="margin:0;font-size:19px" class="grow">영어책 천 권 읽기</h2><span class="mini">${start} ~ ${end} (100일)</span></div>
+      <div class="row" style="margin-top:8px">
         <label class="grow">시작일<input id="thStart" type="date" value="${start}"></label>
-        <label class="grow">끝일<input id="thEnd" type="date" value="${end}"></label>
         <button class="primary" id="thSave">저장</button>
       </div>
       <p class="msg" id="thMsg"></p>
-      <div class="meter" style="height:26px;margin-top:10px"><i style="width:${Math.min(pctDone, 100)}%"></i><span>${n} / ${goal}권 (${pctDone}%)</span></div>
+      <div class="meter" style="height:26px;margin-top:10px"><i style="width:${Math.min(pctDone, 100)}%"></i><span>${n} / ${TH_GOAL}권 (${pctDone}%)</span></div>
       <p class="mini" style="margin:8px 0 0">남은 권수 <b style="color:var(--ink)">${remain}</b>권${daysLeft ? ` · 남은 ${daysLeft}일 동안 하루 ${perDay.toFixed(1)}권` : ' · 기간이 지났어요'}</p>
+      <div class="forest">${trees.map((c, i) => `<figure class="treeCell">${treeSvg(i, c)}<figcaption>${c ? c + '권' : ''}</figcaption></figure>`).join('')}</div>
     </div>
     <div class="card">
       <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권</h3>
-      ${books.length ? `<div class="tbl"><table><tr><th>날짜</th><th>책</th><th>평점</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.ds}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}</td><td>${stars(b.sc)}</td></tr>`).join('')}</table></div>`
-        : '<p class="mini">이 기간에 일일기록에서 "다 읽음"으로 기록한 영어책이 없어요.</p>'}
+      ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>`
+        : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
     </div>`;
 }
 $('v-ebook1000').addEventListener('click', async e => {
   if (e.target.id !== 'thSave') return;
-  const goal = num($('thGoal').value), start = $('thStart').value, end = $('thEnd').value;
-  if (!goal || !start || !end) { $('thMsg').textContent = '목표 권수와 기간을 입력해 주세요.'; return; }
-  if (start > end) { $('thMsg').textContent = '끝일이 시작일보다 빨라요.'; return; }
-  if (await putSetting('ebook1000', { goal, start, end })) renderThousand();
+  const start = $('thStart').value;
+  if (!start) { $('thMsg').textContent = '시작일을 입력해 주세요.'; return; }
+  if (await putSetting('ebook1000', { start })) renderThousand();
 });
 
 /* ---------- 엄마공간 ---------- */
