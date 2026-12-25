@@ -218,6 +218,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .treeCell svg{width:100%;height:auto;display:block}
 .treeCell figcaption{font-size:11px;font-weight:700;color:var(--ink);min-height:14px}
 @media (max-width:640px){.forest{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.dbg{margin-top:8px}
+.dbgLog{white-space:pre-wrap;font-size:11px;line-height:1.4;max-height:180px;overflow:auto;background:var(--sub);padding:6px;border-radius:6px;margin:6px 0;text-align:left}
 .toTop{position:fixed;right:16px;bottom:20px;width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:20px;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40;padding:0}
 .toTop.show{opacity:.9;pointer-events:auto}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
@@ -450,7 +452,7 @@ function getOcrWorker(){
   if (!ocrWorkerP) ocrWorkerP = (async () => {
     const T = await loadTesseract();
     const w = await T.createWorker('eng');
-    await w.setParameters({ tessedit_char_whitelist: '0123456789-' });
+    await w.setParameters({ tessedit_char_whitelist: '0123456789-XISBN: ' });
     return w;
   })().catch(err => { ocrWorkerP = null; throw err; });
   return ocrWorkerP;
@@ -1211,6 +1213,10 @@ function openBarcodeAdd(cat, done, opts = {}){
         <button class="primary" id="bcLiveOcr">이 화면에서 숫자 읽기</button>
         <button id="bcLiveStop">그만두기</button>
       </div>
+      <details class="dbg"><summary class="mini">인식 기록 (문제 확인용)</summary>
+        <pre class="dbgLog" id="bcDbgLog">아직 인식 기록이 없어요.</pre>
+        <button type="button" class="sm" id="bcDbgCopy">기록 복사</button>
+      </details>
     </div>
     <div class="row"><input id="bcIsbn" inputmode="numeric" placeholder="ISBN 직접 입력 (13자리 또는 10자리)" maxlength="20"><button id="bcIsbnOk">확인</button></div>
     <p class="msg" id="bcMsg" aria-live="polite"></p>
@@ -1261,7 +1267,7 @@ function openBarcodeAdd(cat, done, opts = {}){
     $('bcLiveBox').classList.remove('hidden');
     $('bcMsg').textContent = '카메라를 켜는 중이에요…';
     try {
-      const r = await startLiveScan({ elementId: 'liveBox', onIsbn: (c) => { $('bcMsg').textContent = ''; showForm(c); } });
+      const r = await startLiveScan({ elementId: 'liveBox', onLog: t => { const el = $('bcDbgLog'); if (el) el.textContent = t; }, onIsbn: (c) => { $('bcMsg').textContent = ''; showForm(c); } });
       $('bcTorch').classList.toggle('hidden', !r.torch);
       $('bcMsg').textContent = '바코드를 가로 칸 안에 맞춰 주세요.';
     } catch (err) {
@@ -1274,6 +1280,7 @@ function openBarcodeAdd(cat, done, opts = {}){
   startLive();
   $('bcTorch').onclick = async () => { const on = await toggleTorch(); $('bcTorch').textContent = on ? '플래시 끄기' : '플래시 켜기'; };
   $('bcLiveStop').onclick = () => { stopLiveScan(); $('bcLiveBox').classList.add('hidden'); $('bcMsg').textContent = ''; };
+  $('bcDbgCopy').onclick = async () => { try { await navigator.clipboard.writeText($('bcDbgLog').textContent); toast('기록을 복사했어요.'); } catch (e) { toast('복사하지 못했어요. 기록을 길게 눌러 복사해 주세요.'); } };
   // 실시간 화면에서 숫자 읽기 (바코드가 안 읽힐 때)
   $('bcLiveOcr').onclick = async () => {
     const v = document.querySelector('#liveBox video');
