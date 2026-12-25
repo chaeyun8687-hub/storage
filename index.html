@@ -171,13 +171,13 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dvCard{margin-top:10px;padding:12px 14px}
 .dvHead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .dvHead span{color:var(--mute)}
-.dvHead .dvTime{color:var(--ink);font-weight:700}
 .dvStrip{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding-bottom:4px}
 .dvThumb{width:46px;height:64px;flex:none;border-radius:4px;background:var(--sub);overflow:hidden;display:grid;place-items:center;font-size:10px;color:var(--mute);text-align:center;line-height:1.2}
 .dvThumb img{width:100%;height:100%;object-fit:cover;display:block}
 .fWrap{position:relative;display:block}
 .fWrap>input,.fWrap>textarea{width:100%;padding-right:34px}
-.clrBtn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;min-width:0;border-radius:50%;border:0;background:var(--sub);color:var(--mute);font-size:15px;line-height:1;padding:0;display:grid;place-items:center;box-shadow:none}
+.clrBtn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;min-width:0;border-radius:50%;border:0;background:none;color:var(--mute);font-size:18px;line-height:1;padding:0;display:grid;place-items:center;box-shadow:none;opacity:0;transition:opacity .15s}
+.fWrap:hover .clrBtn,.fWrap:focus-within .clrBtn{opacity:1}
 .fWrap>textarea+.clrBtn{top:10px;transform:none}
 .dvList{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}
 .dvRow{display:flex;gap:10px;align-items:center}
@@ -235,6 +235,17 @@ tr.tot td{background:var(--sub);font-weight:700}
 .anaT.wk td,.anaT.wk th{text-align:right;white-space:nowrap}
 .anaT.wk th{text-align:center}
 .anaT td:first-child,.anaT th:first-child{text-align:center}
+/* 모바일: 결과분석을 가로 스크롤 없이 한 화면에 보이도록 줄여요 */
+@media (max-width:640px){
+  .anaT{width:100%;table-layout:fixed}
+  .anaT th,.anaT td{padding:4px 2px;font-size:10px;line-height:1.25;overflow-wrap:anywhere}
+  .anaT.wk th,.anaT.wk td{font-size:9px;padding:3px 1px;white-space:normal}
+  .anaT.wk th:first-child,.anaT.wk td:first-child{width:50px}
+  .anaT .barCell{min-width:0}
+  .anaT .bar{width:50%}
+  .anaT .barCell b{font-size:10px;margin-left:3px}
+  .tbl{overflow-x:hidden}
+}
 </style>
 </head>
 <body>
@@ -900,7 +911,7 @@ function dayViewHtml(ds, d){
       const pg = pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
-      return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
+      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
     }).join('');
     const thumbs = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
