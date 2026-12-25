@@ -214,6 +214,15 @@ tr.tot td{background:var(--sub);font-weight:700}
 .pager button:disabled{color:var(--mute);opacity:.4;cursor:default}
 .pager .pgNum{min-width:30px;font-weight:700;color:var(--mute)}
 .pager .pgNum.on{background:var(--ink);color:#fff}
+/* 휴대폰: 책 목록을 한 줄에 하나씩 (표지 + 글자) */
+@media (max-width:640px){
+  .gridS{grid-template-columns:1fr;gap:6px}
+  .gridS .bkS{flex-direction:row;align-items:stretch;border-radius:10px}
+  .gridS .bkS .coverWrap{width:58px;flex:none}
+  .gridS .bkS .cv{aspect-ratio:auto;height:100%;min-height:82px}
+  .gridS .bdS{align-content:center;padding:6px 10px;min-width:0}
+  .gridS .bdS b{font-size:14px}
+}
 .forest{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin-top:14px;align-items:end}
 .treeCell{margin:0;text-align:center}
 .treeCell svg{width:100%;height:auto;display:block}
@@ -249,7 +258,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 @media (max-width:640px){
   .anaT{width:100%;table-layout:fixed}
   .anaT th,.anaT td{padding:4px 2px;font-size:10px;line-height:1.25;overflow-wrap:anywhere}
-  .anaT.wk th,.anaT.wk td{font-size:9px;padding:3px 1px;white-space:normal}
+  .anaT.wk th,.anaT.wk td{font-size:8px;padding:3px 0;white-space:nowrap;letter-spacing:-.3px;overflow:hidden}
   .anaT.wk th:first-child,.anaT.wk td:first-child{width:50px}
   .anaT .barCell{min-width:0}
   .anaT .bar{width:50%}
@@ -290,6 +299,7 @@ tr.tot td{background:var(--sub);font-weight:700}
   <section id="v-ebook" hidden></section>
   <section id="v-videos" hidden></section>
   <section id="v-math" hidden></section>
+  <section id="v-shelf" hidden></section>
   <section id="v-week" hidden></section>
   <section id="v-month" hidden></section>
   <section id="v-bookstat" hidden></section>
@@ -707,7 +717,7 @@ const MENU = {
   day:      { subs: [['day','일일기록']] },
   stamp:    { subs: [['bingo','위클리 빙고'],['ebook1000','영어책 천 권']] },
   mom:      { subs: [['mombook','한글책 독서기록'],['momref','참고자료']] },
-  book:     { subs: [['kbook','한글책'],['ebook','영어책'],['videos','영어영상'],['math','수학문제집']] },
+  book:     { subs: [['kbook','한글책'],['ebook','영어책'],['videos','영어영상'],['math','수학문제집'],['shelf','우리집 책장']] },
   stat:     { subs: [['week','주간'],['month','월별'],['bookstat','읽은 책 분석'],['plan','계획']] },
   settings: { subs: [['settings','설정']] },
 };
@@ -728,7 +738,7 @@ function render(){
   if (!me || !loaded) return;
   ({ home: renderHome, day: renderDay, week: renderWeek, month: renderMonth, plan: renderPlan,
      kbook: () => renderItems('kbook'), ebook: () => renderItems('ebook'), videos: () => renderItems('videos'),
-     math: () => renderItems('math'), bingo: renderBingo, ebook1000: renderThousand, mombook: renderMomBooks, momref: renderMomRefs, bookstat: renderBookStat,
+     math: () => renderItems('math'), shelf: renderShelf, bingo: renderBingo, ebook1000: renderThousand, mombook: renderMomBooks, momref: renderMomRefs, bookstat: renderBookStat,
      settings: renderSettings }[view] || renderDay)();
 }
 function renderSoon(id, title){
@@ -894,11 +904,12 @@ function analysisHtml(ds){
   // Today: 달성률은 막대로 (100%를 넘으면 막대도 길어져요)
   const todayPcts = DAY_S.map(([k]) => pct(val(ds,k), num(planOn(ds)[k])));
   const tPlan = planOf(ALL), tAct = sumK(ds, ALL);
-  const barCell = p => `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${Math.min(p, 100)}%"></i></div><b>${p}%</b></td>`;
+  const scale = Math.max(100, ...todayPcts);   // 가장 높은 달성률이 막대 끝까지 가요
+  const barCell = (p, sc = 100) => `<td class="barCell"><div class="bar"><i class="${p >= 100 ? 'full' : 'part'}${p > 100 ? ' over' : ''}" style="width:${(p / sc * 100).toFixed(1)}%"></i></div><b>${p}%</b></td>`;
   const todayRows = DAY_S.map(([k,n], i) => {
     const pl = num(planOn(ds)[k]), ac = val(ds,k);
-    return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i])}</tr>`;
-  }).join('') + `<tr class="tot"><th>합계</th><td>${fmtHM(tPlan)}</td><td>${fmtHM(tAct)}</td>${barCell(pct(tAct, tPlan))}</tr>`;
+    return `<tr><th>${n}</th><td>${fmtHM(pl)}</td><td>${fmtHM(ac)}</td>${barCell(todayPcts[i], scale)}</tr>`;
+  }).join('') + `<tr class="tot"><th>합계</th><td>${fmtHM(tPlan)}</td><td>${fmtHM(tAct)}</td><td class="barCell"></td></tr>`;
   // Weekly: 월~일 기록, 주간 합계, 일평균, 계획, 달성률
   const wRow = (n, ks, cls='') => {
     const days = days7.map(x => ks.reduce((a,k) => a + val(x,k), 0));
@@ -1500,6 +1511,22 @@ async function moveBookRefs(cat, id, newCat){
   }
 }
 
+// 우리집 책장: 집에 소장한 한글책·영어책 목록
+function renderShelf(){
+  const idx = readIndex(), box = $('v-shelf');
+  const part = cat => {
+    const list = Object.values(items[cat] || {}).filter(x => x.home).sort(cmpItems);
+    return `<div data-cat="${cat}"><h3 class="sub">${CATS[cat]} · ${list.length}권</h3>` +
+      (list.length ? `<div class="gridS">${list.map(x => unitCard(cat, { type: 'item', item: x }, idx)).join('')}</div>`
+        : '<p class="mini">집에 소장한 책이 없어요. 책 추가나 수정에서 "우리집 소장"을 체크해 주세요.</p>') + '</div>';
+  };
+  box.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 style="margin:0;font-size:20px" class="grow">우리집 책장</h2></div>${part('kbook')}${part('ebook')}`;
+  for (const sec of box.querySelectorAll('[data-cat]')) {
+    const cat = sec.dataset.cat;
+    for (const row of sec.querySelectorAll('[data-open]')) row.onclick = () => openItemDetail(cat, row.dataset.open);
+  }
+  hydrateCovers(box);
+}
 function renderItems(cat){
   const box = $('v-' + cat);
   box.innerHTML = `
@@ -1514,13 +1541,13 @@ function renderItems(cat){
 
 // 단계별 보기 / 검색 상태 (화면을 다시 그려도 유지)
 const listState = { kbook:{stage:null,q:'',page:1}, ebook:{stage:null,q:'',page:1}, videos:{stage:null,q:'',page:1}, math:{stage:null,q:'',page:1} };
-const PER_PAGE = 24;
+const perPage = () => matchMedia('(max-width:640px)').matches ? 32 : 24;
 // 목록을 20개씩 나누고, 10쪽 단위로 이동하는 쪽 번호를 만들어요. (표지는 현재 쪽만 불러와요)
 function pagedHtml(cat, units, idx){
-  const st = listState[cat], P = Math.max(1, Math.ceil(units.length / PER_PAGE));
+  const st = listState[cat], P = Math.max(1, Math.ceil(units.length / perPage()));
   st.page = Math.min(Math.max(1, st.page || 1), P);
   const cur = st.page, gs = Math.floor((cur - 1) / 10) * 10 + 1, ge = Math.min(P, gs + 9);
-  const cards = units.slice((cur - 1) * PER_PAGE, cur * PER_PAGE).map(u => unitCard(cat, u, idx)).join('');
+  const cards = units.slice((cur - 1) * perPage(), cur * perPage()).map(u => unitCard(cat, u, idx)).join('');
   const btn = (pg, label, dis) => `<button data-pg="${pg}" ${dis ? 'disabled' : ''}>${label}</button>`;
   const nums = Array.from({ length: ge - gs + 1 }, (_, i) => gs + i)
     .map(n => `<button class="pgNum${n === cur ? ' on' : ''}" data-pg="${n}" ${n === cur ? 'aria-current="page"' : ''}>${n}</button>`).join('');
