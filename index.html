@@ -199,6 +199,9 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bpRow{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:6px;background:#fff;margin-top:4px}
 .bpCov{width:34px;height:48px;flex:none;background:var(--sub);border-radius:4px;overflow:hidden;display:grid;place-items:center;font-size:10px;color:var(--mute)}
 .bpCov img{width:100%;height:100%;object-fit:cover;display:block}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
+.mbox label.chkRow{display:flex;align-items:center;justify-content:flex-start;gap:8px;color:var(--ink);font-size:14px}
+.stgRow{display:flex;align-items:center;gap:2px;justify-self:start}
 .pRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 .pRow .grow{min-width:0}
 .dvTitle{font-weight:500}
@@ -637,6 +640,10 @@ function picsHtml(ds, k){
 }
 
 // 자료(책·영상·문제집) 한 줄
+function toast(msg){
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 1800);
+}
 // 우리집 소장 표시 (작은 집 모양)
 const HOME_ICON = '<span class="homeI" title="우리집에 있어요" aria-label="우리집에 있어요"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg></span>';
 // 같은 책이 이미 책나무에 있는지 (ISBN이 같거나, ISBN이 없을 때는 제목·글쓴이가 같은 경우)
@@ -793,7 +800,7 @@ function renderDay(){
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
       ${photoBlock(ds, 'z')}
     </article>
-    <div class="row saveRow"><button class="primary" id="dSave">입력</button><span class="msg" id="dayMsg" aria-live="polite" style="font-weight:700;color:var(--pink)"></span></div>`}
+    <div class="row saveRow"><button class="primary" id="dSave">입력</button></div>`}
     ${analysisHtml(ds)}`;
   dirty = false;
   hydratePhotos();
@@ -832,7 +839,7 @@ async function patchFromForm(ds, fn){
 }
 async function saveForm(){
   const ds = iso(cur);
-  if (await saveDay(ds, collectDay())) { renderDay(); $('dayMsg').textContent = '저장했어요.'; }
+  if (await saveDay(ds, collectDay())) { renderDay(); toast('저장했어요.'); }
 }
 async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
@@ -851,7 +858,7 @@ async function addPic(ds, k, file){
   try {
     const path = await uploadPhoto(file);
     await patchFromForm(ds, r => { r.p = { ...(r.p||{}), [k]: [...(((r.p||{})[k]) || []), path] }; return r; });
-  } catch (err) { $('dayMsg').textContent = '사진을 올리지 못했어요: ' + err.message; }
+  } catch (err) { toast('사진을 올리지 못했어요: ' + err.message); }
 }
 async function hydratePhotos(){
   for (const img of document.querySelectorAll('#v-day img[data-src]')) img.src = await photoUrl(img.dataset.src);
@@ -992,7 +999,7 @@ $('v-day').addEventListener('click', async e => {
     } else {
       const p = fig.dataset.p, w = Number(fig.dataset.pw) || 0, rot = Number(fig.dataset.pr) || 0;
       await patchFromForm(ds, r => { r.pw = { ...(r.pw||{}), [p]: w }; r.pr = { ...(r.pr||{}), [p]: rot }; return r; });
-      renderDay(); $('dayMsg').textContent = '사진 크기를 저장했어요.';
+      renderDay(); toast('사진 크기를 저장했어요.');
     }
     return;
   }
@@ -1319,7 +1326,7 @@ function unitCard(cat, u, idx){
     const x = u.item;
     return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
       <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${markHtml(cat, x.id, idx, false)}</div>
-      <div class="bdS"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span>${x.home ? HOME_ICON : ''}<b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
+      <div class="bdS"><div class="stgRow"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span>${x.home ? HOME_ICON : ''}</div><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
     </div>`;
   }
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
@@ -2297,6 +2304,18 @@ $('v-settings').addEventListener('change', async e => {
     msg.textContent = 'PDF를 읽지 못했어요: ' + err.message;
   }
 });
+$('v-settings').addEventListener('click', e => {
+  if (e.target.id === 'nopBtn') {
+    const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !Number(x.pages)).map(x => ({ ...x, cat })))
+      .sort((a, b) => a.cat.localeCompare(b.cat) || String(a.stage || '').localeCompare(String(b.stage || ''), 'ko') || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+    $('nopList').innerHTML = `<p class="mini" style="margin:0 0 6px">${list.length}권</p>` + (list.length
+      ? `<div class="tbl"><table><thead><tr><th>구분</th><th>단계</th><th style="text-align:left">제목</th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(CATS[x.cat])}</td><td>${esc(x.stage || '-')}</td><td style="text-align:left;white-space:normal"><button class="sm" data-nop="${esc(x.cat + ':' + x.id)}">${esc(x.title || '')}</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="mini">쪽수 없는 책이 없어요.</p>');
+    return;
+  }
+  const nb = e.target.closest('[data-nop]');
+  if (nb) { const [c, id] = nb.dataset.nop.split(':'); openItemDetail(c, id); return; }
+});
 $('v-settings').addEventListener('click', async e => {
   if (e.target.id !== 'pdSave') return;
   const q = s => $('v-settings').querySelector(s);
@@ -2337,6 +2356,10 @@ $('v-settings').addEventListener('click', async e => {
 /* ---------- 설정: 아티팩트 기록 가져오기 ---------- */
 function renderSettings(){
   $('v-settings').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">쪽수 없는 도서 찾기</h2>
+      <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
+      <button class="sm" id="nopBtn">목록 보기</button>
+      <div id="nopList" style="margin-top:10px"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
