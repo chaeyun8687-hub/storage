@@ -114,7 +114,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .subnav button{min-height:34px;font-size:14px;border-radius:16px}
 .subnav button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 @media (max-width:640px){.dayTop{grid-template-columns:1fr}}
-.gridS{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.gridS{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
 .bkS{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
 .bkS .cv{width:100%;aspect-ratio:2/3;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
 .bkS .cv img{width:100%;height:100%;object-fit:cover}
@@ -169,8 +169,16 @@ tr.tot td{background:var(--sub);font-weight:700}
 .pdCovs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .pdCovs img{width:56px;height:78px;object-fit:cover;border-radius:4px;background:var(--sub)}
 .dvCard{margin-top:10px;padding:12px 14px}
-.dvHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.dvHead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .dvHead span{color:var(--mute)}
+.dvHead .dvTime{color:var(--ink);font-weight:700}
+.dvStrip{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding-bottom:4px}
+.dvThumb{width:46px;height:64px;flex:none;border-radius:4px;background:var(--sub);overflow:hidden;display:grid;place-items:center;font-size:10px;color:var(--mute);text-align:center;line-height:1.2}
+.dvThumb img{width:100%;height:100%;object-fit:cover;display:block}
+.fWrap{position:relative;display:block}
+.fWrap>input,.fWrap>textarea{width:100%;padding-right:34px}
+.clrBtn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;min-width:0;border-radius:50%;border:0;background:var(--sub);color:var(--mute);font-size:15px;line-height:1;padding:0;display:grid;place-items:center;box-shadow:none}
+.fWrap>textarea+.clrBtn{top:10px;transform:none}
 .dvList{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}
 .dvRow{display:flex;gap:10px;align-items:center}
 .dvCov{width:40px;height:56px;border-radius:4px;background:var(--sub);flex:none;overflow:hidden;display:grid;place-items:center;font-size:11px;color:var(--mute)}
@@ -881,11 +889,6 @@ const pagesRead = (en, ds) => { const to = Number(en.pg) || 0; return to ? Math.
 // 학년 표시: 2026 → 초5, 2028 → 중1
 const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
-// 책나무에 등록된 권수 (한글책 = kbook, 영어책 읽기·듣기 = ebook)
-function regTotal(k){
-  const cat = { k:'kbook', e:'ebook', f:'ebook' }[k];
-  return cat ? Object.keys(items[cat] || {}).length : 0;
-}
 function dayViewHtml(ds, d){
   const parts = DAY_S.map(([k,n]) => {
     const mins = val(ds,k), list = matList(ds,k);
@@ -899,8 +902,14 @@ function dayViewHtml(ds, d){
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       return `<li class="dvRow"><div class="dvCov"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : '표지 없음'}</div><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${rate}</div>${pg ? `<div>${pg}</div>` : ''}</div></li>`;
     }).join('');
+    const thumbs = list.map(en => {
+      const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
+      const cov = it?.cover || en.cov || '';
+      return `<div class="dvThumb"${cov ? ` data-cov="${esc(cov)}"` : ''}>${cov ? '' : esc(en.title||'')}</div>`;
+    }).join('');
     return `<article class="card dvCard">
-      <div class="dvHead"><b>${n}</b><span>${mins ? hmKo(mins) : '-'}</span>${regTotal(k) ? `<span class="mini">책나무 등록 ${regTotal(k)}권</span>` : ''}</div>
+      <div class="dvHead"><b>${n}</b><span class="dvTime">${mins ? hmKo(mins) : '-'}</span>${list.length ? `<span class="dvCount">총 ${list.length}${k === 'l' ? '편' : '권'}</span>` : ''}</div>
+      ${thumbs ? `<div class="dvStrip">${thumbs}</div>` : ''}
       ${rows ? `<ul class="dvList">${rows}</ul>` : ''}
     </article>`;
   }).join('');
@@ -1206,6 +1215,7 @@ function openBarcodeAdd(cat, done, opts = {}){
       <div class="row"><button class="primary" id="fSave">저장</button></div>
     </div>`);
   $('mClose').onclick = closeModal;
+  addClearButtons($('mbox'));
   let isbn = '', coverFile = null, coverUrl = '';
 
   const showDup = (dup, c) => openModal(`
@@ -1447,6 +1457,7 @@ function renderItems(cat){
   box.innerHTML = `
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${cat !== 'videos' ? '<button class="primary" data-iadd="1">바코드로 추가</button>' : ''}
+      ${cat !== 'videos' ? '<button data-iadd="search">책 검색</button>' : ''}
       <button data-iadd="manual">직접 추가</button></div>
     <input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}">
     <div id="lst-${cat}" style="margin-top:12px"></div>`;
@@ -1455,7 +1466,7 @@ function renderItems(cat){
 
 // 단계별 보기 / 검색 상태 (화면을 다시 그려도 유지)
 const listState = { kbook:{stage:null,q:'',page:1}, ebook:{stage:null,q:'',page:1}, videos:{stage:null,q:'',page:1}, math:{stage:null,q:'',page:1} };
-const PER_PAGE = 20;
+const PER_PAGE = 24;
 // 목록을 20개씩 나누고, 10쪽 단위로 이동하는 쪽 번호를 만들어요. (표지는 현재 쪽만 불러와요)
 function pagedHtml(cat, units, idx){
   const st = listState[cat], P = Math.max(1, Math.ceil(units.length / PER_PAGE));
@@ -1664,6 +1675,7 @@ function openItemDetail(cat, id){
     if (pg && !pg.disabled) { listState[cat].page = Number(pg.dataset.pg); renderList(cat); return $('lst-' + cat)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.iadd === '1') return openBarcodeAdd(cat, () => { closeModal(); renderItems(cat); });
+    if (b.dataset.iadd === 'search') return openBookSearch(cat);
     if (b.dataset.iadd === 'manual') return openItemForm(cat, null);
   });
   sec.addEventListener('keydown', e => {
@@ -1673,8 +1685,50 @@ function openItemDetail(cat, id){
   });
 });
 
-function openItemForm(cat, it){
-  const x = it || {}, isBook = cat !== 'videos';
+// 입력 칸마다 × 버튼: 눌러서 그 칸의 글씨를 한 번에 지워요.
+function addClearButtons(root){
+  root.querySelectorAll('label').forEach(l => {
+    const f = l.querySelector('input:not([type=checkbox]):not([type=file]), textarea');
+    if (!f || f.parentElement?.classList.contains('fWrap')) return;
+    const w = document.createElement('span'); w.className = 'fWrap';
+    f.replaceWith(w);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'clrBtn'; btn.setAttribute('aria-label', '지우기'); btn.textContent = '×';
+    w.append(f, btn);
+    btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); });
+  });
+}
+// 책나무 검색: 국립중앙도서관 결과를 골라 입력 창에 채워요. 예스24는 새 창에서 찾아요.
+function openBookSearch(cat){
+  openModal(`
+    <div class="row"><h3 class="grow">책 검색 · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="row"><input id="bsKw" placeholder="책 제목" class="grow"><button class="primary" id="bsOk">국립중앙도서관 검색</button></div>
+    <div class="row"><button id="bsYes">예스24에서 찾기</button><span class="mini">예스24는 새 창에서 찾은 뒤 입력 창에 직접 옮겨 주세요</span></div>
+    <p class="msg" id="bsMsg" aria-live="polite"></p>
+    <div class="pick" id="bsList"></div>`);
+  $('mClose').onclick = closeModal;
+  let results = [];
+  const run = async () => {
+    const q = $('bsKw').value.trim(); if (!q) return;
+    $('bsMsg').textContent = '검색하는 중이에요…'; $('bsList').innerHTML = '';
+    try {
+      results = await searchNl(q);
+      $('bsMsg').textContent = results.length ? `${results.length}개를 찾았어요. 고르면 입력 창에 채워져요.` : '검색 결과가 없어요. 예스24에서 찾아 보세요.';
+      $('bsList').innerHTML = results.map((r, i) => `<button data-i="${i}">${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}</span></button>`).join('');
+    } catch (err) { $('bsMsg').textContent = '검색하지 못했어요: ' + err.message; }
+  };
+  $('bsOk').onclick = run;
+  $('bsKw').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+  $('bsKw').focus();
+  $('bsList').onclick = e => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const r = results[Number(b.dataset.i)]; if (!r) return;
+    openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author, stage: '', pages: 0, series: '', memo: '', cover: '', score: 0 });
+  };
+  $('bsYes').onclick = () => window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent($('bsKw').value.trim()), '_blank', 'noopener');
+}
+function openItemForm(cat, it, pre){
+  const x = it || pre || {}, isBook = cat !== 'videos';
   openModal(`
     <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
     <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
@@ -1698,6 +1752,7 @@ function openItemForm(cat, it){
     <div class="row"><button class="primary" id="fSave">저장</button><span class="mini" id="fMsg"></span></div>`);
   $('mClose').onclick = closeModal;
   hydrateCovers($('mbox'));
+  addClearButtons($('mbox'));
   let coverFile = null;
   const preview = file => {
     coverFile = file;
