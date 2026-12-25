@@ -123,6 +123,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bkS{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
 .bkS .cv{width:100%;aspect-ratio:2/3;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
 .bkS .cv img{width:100%;height:100%;object-fit:cover}
+.bkS{position:relative}
 .bdS{padding:6px 8px 8px;display:grid;gap:3px}
 .bdS b{font-size:13px;line-height:1.3}
 .bdS .tag{font-size:11px;padding:1px 6px;justify-self:start}
@@ -840,7 +841,8 @@ const sameT = v => String(v || '').replace(/\s+/g, '').toLowerCase();
 // 검색용: 공백·괄호·구두점을 무시해요. 예) "The Kiosk" → "(The) Kiosk" 와 맞아요
 const looseT = v => String(v || '').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 function findDup(cat, isbn, title, author){
-  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn) || (!isbn && title && sameT(x.title) === sameT(title) && sameT(x.author) === sameT(author)));
+  // ISBN이 같거나, 제목이 같으면(공백·기호 무시) 같은 책으로 봐요. 글쓴이는 한쪽이라도 비어 있으면 따지지 않아요.
+  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn) || (title && looseT(x.title) === looseT(title) && (!x.author || !author || looseT(x.author) === looseT(author))));
 }
 function showDupPopup(cat, dup, note){
   openModal(`
@@ -1052,13 +1054,20 @@ async function saveForm(){
 async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
 }
+// 자료를 일일기록에 넣을 때의 처음 상태. 예전에 쪽수를 기록하고 아직 다 읽지 않은 책이면 '읽는 중'으로 시작해요.
+function startStatus(k, ref){
+  if (k === 'm') return 'start';
+  if (!STATUS_KEYS.includes(k)) return 'done';
+  if (ref) { const [cat, id] = ref.split(':'); if (itemHistory(cat, id).some(x => (x.pg || 0) > 0 && x.s !== 'done')) return 'reading'; }
+  return 'done';
+}
 async function addEntry(ds, k, ent){
   // 같은 자료를 예전에 기록했다면 가장 최근 평점을 그대로 가져와요.
   let sc = 0;
   if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: k === 'm' ? 'start' : 'done', pg: 0, tot: 0, sc, memo: '' }] };
+    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: startStatus(k, ent.ref), pg: 0, tot: 0, sc, memo: '' }] };
     return r;
   });
 }
@@ -1067,7 +1076,7 @@ async function addEntries(ds, k, ents){
   const withSc = ents.map(ent => {
     let sc = 0;
     if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
-    return { id: uid(), ref: ent.ref || '', title: ent.title || '', s: k === 'm' ? 'start' : 'done', pg: 0, tot: 0, sc, memo: '' };
+    return { id: uid(), ref: ent.ref || '', title: ent.title || '', s: startStatus(k, ent.ref), pg: 0, tot: 0, sc, memo: '' };
   });
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
@@ -1107,7 +1116,7 @@ function openMaterialPicker(ds, k){
       <div class="pick" id="mKwList"></div>
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
-    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
     <div class="row"><button class="primary" id="mAddSel" disabled>선택한 0권 추가</button><span class="mini">여러 권을 누른 뒤 한 번에 추가해요</span></div>
     <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
     <p class="msg" id="mMsg" aria-live="polite"></p>`);
@@ -1134,7 +1143,7 @@ function openMaterialPicker(ds, k){
     if (!title) { $('mMsg').textContent = '제목을 입력해 주세요.'; return; }
     // 직접 입력한 책은 책나무 목록에도 바로 등록하고, 일일기록에는 그 책을 연결해 넣어요
     const dup = findDup(cat, null, title, '');
-    if (dup) { await addEntry(ds, k, { ref: cat + ':' + dup.id, title: dup.title }); closeModal(); renderDay(); return; }
+    if (dup) { toast('이미 책나무에 있는 책이라 기존 책을 넣었어요'); await addEntry(ds, k, { ref: cat + ':' + dup.id, title: dup.title }); closeModal(); renderDay(); return; }
     const it = { id: uid(), isbn: '', stage: '', title, author: '', pages: 0, series: '', memo: '', cover: '', score: 0, created: Date.now() };
     if (!await saveItem(cat, it)) return;
     await addEntry(ds, k, { ref: cat + ':' + it.id, title: it.title }); closeModal(); renderDay();
@@ -1159,7 +1168,7 @@ function openMaterialPicker(ds, k){
           const b = e.target.closest('[data-nl]'); if (!b) return;
           const r = results[Number(b.dataset.nl)];
           const d = dupOf(r);
-          if (d) { await addEntry(ds, k, { ref: cat + ':' + d.id, title: d.title }); closeModal(); renderDay(); return; }
+          if (d) { toast('이미 책나무에 있는 책이라 기존 책을 넣었어요'); await addEntry(ds, k, { ref: cat + ':' + d.id, title: d.title }); closeModal(); renderDay(); return; }
           // 바코드 추가와 같은 흐름: 책 정보를 확인해 책나무에 저장하고, 일일기록에도 바로 넣어요
           // 표지·쪽수·글쓴이를 ISBN으로 미리 찾아 입력 창에 채워요 (바코드 추가와 같아요)
           const extra = r.isbn ? await lookupBook(r.isbn).catch(() => ({})) : {};
@@ -1644,8 +1653,8 @@ function unitCard(cat, u, idx){
   if (u.type === 'item') {
     const x = u.item;
     return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
-      <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div>${markHtml(cat, x.id, idx, false)}</div>
-      <div class="bdS"><div class="stgRow"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span>${x.home ? HOME_ICON : ''}</div><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>
+      <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div></div>
+      <div class="bdS"><div class="stgRow"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span>${x.home ? HOME_ICON : ''}</div><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>${markHtml(cat, x.id, idx, false)}
     </div>`;
   }
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
