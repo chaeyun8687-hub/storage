@@ -456,6 +456,7 @@ function parseJsn(text){
   const series = t.match(/\(([^()]*(#|:)[^()]*)\)/);           // (시리즈 #2)
   if (series) out.series = '(' + series[1].trim() + ')';
   t = t.replace(/\([^()]*\)/g, ' ').replace(/\d+\s*권\s*$/, ' ').replace(/\[[^\]]*\]/g, ' ');
+  t = t.replace(/\bT?-?copy\b/gi, ' ').replace(/\bCopy\b/gi, ' ').replace(/[?？■▮|]/g, ' ');
   t = t.replace(/[|·»«]+/g, ' ').replace(/^[\s\-–_]+|[\s\-–_]+$/g, '').replace(/\s+/g, ' ').trim();
   if (t) out.title = t;
   // 2) 글쓴이: "Gemma Merino 글, 그림 | 출판사 | 32쪽"
@@ -476,13 +477,13 @@ function parseJsn(text){
 async function readJsnFile(f){
   const bmp = await createImageBitmap(f);
   const W = bmp.width, H = bmp.height;
-  const tx = Math.round(W * 0.22), tw = W - tx;
-  const scale = Math.min(3, 2400 / tw);
+  // 1) 전체 그림을 키우고 흑백·대비를 높여요 (잘라내지 않아요: 제목 줄은 표지 위쪽까지 가로로 걸쳐 있어요)
+  const scale = Math.min(3, 2400 / W);
   const cv = document.createElement('canvas');
-  cv.width = Math.round(tw * scale); cv.height = Math.round(H * scale);
+  cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
   const cx = cv.getContext('2d');
   cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-  cx.drawImage(bmp, tx, 0, tw, H, 0, 0, cv.width, cv.height);
+  cx.drawImage(bmp, 0, 0, cv.width, cv.height);
   const id = cx.getImageData(0, 0, cv.width, cv.height), px = id.data;
   for (let i = 0; i < px.length; i += 4) {
     let g = 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2];
@@ -490,13 +491,34 @@ async function readJsnFile(f){
     px[i] = px[i+1] = px[i+2] = g;
   }
   cx.putImageData(id, 0, 0);
+  // 2) 줄 단위로 읽고 위치(bbox)를 함께 받아요
   const w = await getTextWorker();
-  await w.setParameters({ tessedit_pageseg_mode: '6' });   // 한 덩어리 글로 읽기
-  let text = '';
-  try { ({ data: { text } } = await w.recognize(cv)); }
+  let data;
+  try { ({ data } = await w.recognize(cv)); }
   finally { await w.setParameters({ tessedit_pageseg_mode: '3' }); }
-  const out = parseJsn(text);
-  const ch = Math.round(H * 0.9), sy = Math.round(H * 0.04);
+  const raw = (data.lines && data.lines.length) ? data.lines : String(data.text || '').split('\n').map(t => ({ text: t, bbox: null }));
+  const lines = raw.map(l => {
+    const bb = l.bbox;
+    return { text: String(l.text || '').replace(/\s+/g, ' ').trim(),
+             x0: bb ? bb.x0 / cv.width : 0.3, x1: bb ? bb.x1 / cv.width : 1,
+             y0: bb ? bb.y0 / cv.height : 0, y1: bb ? bb.y1 / cv.height : 0 };
+  }).filter(l => l.text);
+  // 3) 머리글(단계가 있는 줄) 묶음: 같은 높이에 있는 조각들을 왼쪽부터 이어요
+  const stageRe = /\b(JK|JD|J)\s?(\d{1,2})\b/;
+  const first = lines.find(l => stageRe.test(l.text) && /[\[\]]/.test(l.text)) || lines.find(l => stageRe.test(l.text));
+  let headText = '', headBottom = 0.04;
+  const band = first ? lines.filter(l => Math.abs(l.y0 - first.y0) < 0.025) : [];
+  if (band.length) {
+    band.sort((a, b) => a.x0 - b.x0);
+    headText = band.map(l => l.text).join(' ');
+    headBottom = Math.max(...band.map(l => l.y1));
+  }
+  // 4) 본문: 표지 오른쪽의 줄들 (표지 안의 글자는 제외)
+  const bodyText = lines.filter(l => !band.includes(l) && l.x0 >= 0.2).map(l => l.text).join('\n');
+  const out = parseJsn([headText, bodyText].filter(Boolean).join('\n'));
+  // 5) 표지: 머리글 아래, 왼쪽 열을 잘라 표지 사진으로 준비
+  const tx = Math.round(W * 0.22), sy = Math.round(H * (headBottom + 0.01));
+  const ch = Math.max(1, Math.round(H * 0.93) - sy);
   const cc = document.createElement('canvas');
   cc.width = tx; cc.height = ch;
   cc.getContext('2d').drawImage(bmp, 0, sy, tx, ch, 0, 0, tx, ch);
