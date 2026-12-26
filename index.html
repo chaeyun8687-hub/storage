@@ -1178,8 +1178,8 @@ function openMaterialPicker(ds, k){
           if (d) { toast('이미 책나무에 있는 책이라 기존 책을 넣었어요'); await addEntry(ds, k, { ref: cat + ':' + d.id, title: d.title }); closeModal(); renderDay(); return; }
           // 바코드 추가와 같은 흐름: 책 정보를 확인해 책나무에 저장하고, 일일기록에도 바로 넣어요
           // 표지·쪽수·글쓴이를 ISBN으로 미리 찾아 입력 창에 채워요 (바코드 추가와 같아요)
-          const extra = r.isbn ? await lookupBook(r.isbn).catch(() => ({})) : {};
-          openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: extra.pages || 0, series: '', memo: '', cover: extra.cover || '', score: 0 }, async id => {
+          const extra = r.isbn && !r.cover ? await lookupBook(r.isbn).catch(() => ({})) : {};
+          openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: r.pages || extra.pages || 0, series: '', memo: '', cover: r.cover || extra.cover || '', score: 0 }, async id => {
             await addEntry(ds, k, { ref: cat + ':' + id, title: items[cat]?.[id]?.title || r.title }); closeModal(); renderDay();
           });
         };
@@ -1190,7 +1190,35 @@ function openMaterialPicker(ds, k){
   }
 }
 // 국립중앙도서관 제목 검색 (결과 목록)
+// 책 검색: 국립중앙도서관 결과를 먼저 보이고, 그 뒤에 해외(원서) 결과를 덧붙여요. 같은 제목은 한 번만 보여요.
 async function searchNl(kwd){
+  const nl = await searchNlOnly(kwd).catch(() => []);
+  const world = await searchWorld(kwd).catch(() => []);
+  const seen = new Set(nl.map(x => looseT(x.title) + '|' + looseT(x.author)));
+  const extra = world.filter(x => { const k = looseT(x.title) + '|' + looseT(x.author); if (seen.has(k)) return false; seen.add(k); return true; });
+  return [...nl, ...extra].slice(0, 40);
+}
+// 해외(원서) 검색: Open Library와 Google Books에서 찾아요. 국립중앙도서관에 없는 영어책을 보완해요.
+async function searchWorld(kwd){
+  const q = encodeURIComponent(kwd.trim());
+  if (!q) return [];
+  const [ol, gb] = await Promise.all([
+    fetch(`https://openlibrary.org/search.json?q=${q}&limit=15&fields=title,author_name,isbn,cover_i,number_of_pages_median`).then(r => r.json()).catch(() => ({})),
+    fetch(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=15&printType=books`).then(r => r.json()).catch(() => ({})),
+  ]);
+  const out = [];
+  for (const d of ol.docs || []) {
+    const ids = d.isbn || [], isbn = ids.find(x => x.length === 13) || ids[0] || '';
+    out.push({ title: (d.title || '').trim(), author: (d.author_name || [])[0] || '', type: '해외', isbn: isbn.replace(/[^0-9X]/gi, ''), cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '', pages: d.number_of_pages_median || 0 });
+  }
+  for (const it of gb.items || []) {
+    const v = it.volumeInfo || {}, ids = v.industryIdentifiers || [];
+    const isbn = (ids.find(x => x.type === 'ISBN_13') || ids.find(x => x.type === 'ISBN_10') || {}).identifier || '';
+    out.push({ title: (v.title || '').trim(), author: (v.authors || [])[0] || '', type: '해외', isbn, cover: (v.imageLinks?.thumbnail || '').replace('http:', 'https:'), pages: v.pageCount || 0 });
+  }
+  return out.filter(x => x.title);
+}
+async function searchNlOnly(kwd){
   const key = await getNlKey();
   if (!key) throw new Error('국립중앙도서관 인증키가 없어요');
   const url = 'https://www.nl.go.kr/NL/search/openApi/search.do?key=' + encodeURIComponent(key) + '&kwd=' + encodeURIComponent(kwd);
@@ -1851,10 +1879,11 @@ function openBookSearch(cat){
   $('bsOk').onclick = run;
   $('bsKw').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
   $('bsKw').focus();
-  $('bsList').onclick = e => {
+  $('bsList').onclick = async e => {
     const b = e.target.closest('[data-i]'); if (!b) return;
     const r = results[Number(b.dataset.i)]; if (!r) return;
-    openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author, stage: '', pages: 0, series: '', memo: '', cover: '', score: 0 });
+    const extra = r.isbn && !r.cover ? await lookupBook(r.isbn).catch(() => ({})) : {};
+    openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: r.pages || extra.pages || 0, series: '', memo: '', cover: r.cover || extra.cover || '', score: 0 });
   };
   $('bsYes').onclick = () => window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent($('bsKw').value.trim()), '_blank', 'noopener');
 }
