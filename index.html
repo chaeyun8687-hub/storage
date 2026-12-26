@@ -1081,6 +1081,20 @@ async function saveForm(){
 async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
 }
+// ISBN-10을 ISBN-13으로 바꿔요 (앞 9자리로 계산)
+function isbn10to13(s9){
+  const b = '978' + s9.slice(0, 9);
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(b[i]) * (i % 2 ? 3 : 1);
+  return b + ((10 - sum % 10) % 10);
+}
+// 입력한 ISBN을 숫자 13자리로 정리해요. 하이픈과 공백은 빼고, 10자리면 13자리로 바꿔요. 맞지 않으면 빈 값.
+function normIsbn(v){
+  const s = String(v || '').toUpperCase().replace(/[^0-9X]/g, '');
+  if (/^\d{13}$/.test(s)) return s;
+  if (/^\d{9}[0-9X]$/.test(s)) return isbn10to13(s.slice(0, 9));
+  return '';
+}
 // 책나무에 적어 둔 쪽수 (없으면 0)
 function itemPages(ref){
   if (!ref) return 0;
@@ -1430,6 +1444,7 @@ function openBarcodeAdd(cat, done, opts = {}){
       <p class="mini" id="bcIsbnShow"></p>
       <label>단계<input id="fStage" maxlength="30" placeholder="예: J3, JK5"></label>
       <label>제목<input id="fTitle" maxlength="200"></label>
+      <label>ISBN<input id="fIsbn" maxlength="20" inputmode="numeric" placeholder="바코드 또는 직접 입력"></label>
       <label>글쓴이<input id="fAuthor" maxlength="200"></label>
       <label>쪽수<input id="fPages" type="number" min="0" inputmode="numeric"></label>
       <label>시리즈 표시<input id="fSeries" maxlength="160" placeholder="예: (Nate the Great #02)"></label>
@@ -1516,13 +1531,14 @@ function openBarcodeAdd(cat, done, opts = {}){
     e.preventDefault(); $('fCoverPaste').innerHTML = ''; setCover(f);
   });
   $('bcJsn').addEventListener('paste', e => bindJsnPaste(e, setCover, 'bcIsbnShow'));
+  $('fIsbn').value = isbn || '';
   $('fSave').onclick = async () => {
     const title = $('fTitle').value.trim();
     if (!title) { $('bcIsbnShow').textContent = '제목을 입력해 주세요.'; return; }
     let cover = coverUrl;
     try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { alert('표지 사진을 올리지 못했어요: ' + err.message); return; }
     const id = uid();
-    const item = { id, isbn, stage: $('fStage').value.trim(), title, author: $('fAuthor').value.trim(), pages: num($('fPages').value), series: $('fSeries').value.trim(), memo: $('fMemo').value.trim().slice(0,1000), cover, score: 0, created: Date.now(), home: !!$('fHome').checked };
+    const item = { id, isbn: normIsbn($('fIsbn').value) || isbn || '', stage: $('fStage').value.trim(), title, author: $('fAuthor').value.trim(), pages: num($('fPages').value), series: $('fSeries').value.trim(), memo: $('fMemo').value.trim().slice(0,1000), cover, score: 0, created: Date.now(), home: !!$('fHome').checked };
     if (await saveItem(cat, item)) done(id);
   };
 }
@@ -1985,6 +2001,7 @@ function openItemForm(cat, it, pre, done){
     <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
     <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
     <label>제목<input id="fTitle" maxlength="200" value="${esc(x.title||'')}"></label>
+    <label>ISBN<input id="fIsbn" maxlength="20" inputmode="numeric" value="${esc(x.isbn||'')}"></label>
     ${it && (cat === 'kbook' || cat === 'ebook') ? `<label>분류<select id="fCat"><option value="kbook" ${cat === 'kbook' ? 'selected' : ''}>한글책</option><option value="ebook" ${cat === 'ebook' ? 'selected' : ''}>영어책</option></select></label>` : ''}
     ${isBook ? `<label>글쓴이<input id="fAuthor" maxlength="200" value="${esc(x.author||'')}"></label>
     <label>쪽수<input id="fPages" type="number" min="0" value="${x.pages||''}"></label>` : ''}
@@ -2026,7 +2043,7 @@ function openItemForm(cat, it, pre, done){
     try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { $('fMsg').textContent = '표지 사진을 올리지 못했어요.'; return; }
     const id = x.id || uid();
     if (!it) { const dup = findDup(cat, null, title, isBook ? $('fAuthor').value.trim() : ''); if (dup) { showDupPopup(cat, dup, '같은 제목·글쓴이의 책이 있어서 새로 추가하지 않았어요.'); return; } }
-    const item = { ...x, id, stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now(), home: !!$('fHome').checked };
+    const item = { ...x, id, isbn: normIsbn($('fIsbn')?.value) || x.isbn || '', stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now(), home: !!$('fHome').checked };
     if (isBook) { item.author = $('fAuthor').value.trim(); item.pages = num($('fPages').value); }
     const newCat = $('fCat') ? $('fCat').value : cat;
     if (newCat !== cat) {
@@ -2843,6 +2860,52 @@ $('v-settings').addEventListener('change', async e => {
   }
 });
 $('v-settings').addEventListener('click', async e => {
+  if (e.target.id === 'isbnBtn') {
+    const todo = [];
+    for (const cat of Object.keys(CATS)) for (const it of Object.values(items[cat] || {})) {
+      if (it.isbn) continue;
+      const found = [...String(it.memo || '').matchAll(/ISBN\s*(?:13|10)?\s*[:：]?\s*([0-9Xx][0-9Xx\- ]{8,20})/gi)].map(m => normIsbn(m[1])).find(Boolean);
+      if (found) todo.push([cat, it, found]);
+    }
+    if (!todo.length) { $('isbnMsg').textContent = '옮길 ISBN이 없어요.'; return; }
+    if (!confirm(`메모에 적힌 ISBN ${todo.length}권을 ISBN 칸으로 옮길까요?`)) return;
+    let n = 0;
+    for (const [cat, it, isbn] of todo) { if (await saveItem(cat, { ...it, isbn })) n++; }
+    $('isbnMsg').textContent = `ISBN ${n}권을 옮겼어요.`;
+    return;
+  }
+  if (e.target.id === 'isbnFillBtn') {
+    const msg = $('isbnFillMsg');
+    const todo = [];
+    for (const cat of Object.keys(CATS)) for (const it of Object.values(items[cat] || {})) if (!it.isbn && it.title) todo.push([cat, it]);
+    if (!todo.length) { msg.textContent = 'ISBN이 빈 책이 없어요.'; return; }
+    if (!confirm(`ISBN이 빈 책 ${todo.length}권을 온라인에서 찾아볼까요? 시간이 조금 걸려요.`)) return;
+    const sure = [];
+    let unsure = 0, none = 0;
+    for (let i = 0; i < todo.length; i++) {
+      const [cat, it] = todo[i];
+      msg.textContent = `찾는 중… ${i + 1}/${todo.length}`;
+      const res = await searchWorld(it.title).catch(() => []);
+      const tt = looseT(it.title), ta = looseT(it.author || '');
+      // 제목이 완전히 같고, 글쓴이도 맞는 결과만 봐요. 글쓴이 정보가 없으면 제목만 봐요.
+      const hits = res.filter(r => {
+        if (looseT(r.title) !== tt) return false;
+        const ra = looseT(r.author || '');
+        return !ta || !ra || ra.includes(ta) || ta.includes(ra);
+      });
+      const isbns = [...new Set(hits.map(r => normIsbn(r.isbn)).filter(Boolean))];
+      if (isbns.length === 1) sure.push([cat, it, isbns[0]]);
+      else if (isbns.length > 1) unsure++;
+      else none++;
+      await new Promise(r => setTimeout(r, 250));
+    }
+    if (!sure.length) { msg.textContent = `채울 책이 없어요. 못 찾음 ${none}권, 판본이 여러 개라 건너뜀 ${unsure}권.`; return; }
+    if (!confirm(`${sure.length}권의 ISBN을 채울까요? (못 찾음 ${none}권, 판본이 여러 개라 건너뜀 ${unsure}권)`)) { msg.textContent = '취소했어요.'; return; }
+    let n = 0;
+    for (const [cat, it, isbn] of sure) { if (await saveItem(cat, { ...it, isbn })) n++; }
+    msg.textContent = `ISBN ${n}권을 채웠어요. (못 찾음 ${none}권, 건너뜀 ${unsure}권)`;
+    return;
+  }
   if (e.target.id === 'j3Btn') {
     const list = Object.values(items.kbook || {}).filter(x => String(x.stage || '').trim().toUpperCase() === 'J3');
     if (!list.length) { $('j3Msg').textContent = '옮길 J3 한글책이 없어요.'; return; }
@@ -2915,6 +2978,14 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
       <div id="nopList" style="margin-top:10px"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">메모의 ISBN을 ISBN 칸으로 옮기기</h2>
+      <p class="mini" style="margin:0 0 10px">책 메모에 "ISBN"이라고 적어 둔 번호를 ISBN 칸으로 옮겨요. 이미 ISBN이 있는 책은 건너뛰어요.</p>
+      <button class="sm" id="isbnBtn">메모의 ISBN 옮기기</button>
+      <p class="msg" id="isbnMsg"></p></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">ISBN 빈 책을 온라인에서 채우기</h2>
+      <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목이 똑같고 글쓴이도 맞는 책이 하나의 ISBN으로만 나올 때만 채우고, 판본이 여러 개거나 못 찾은 책은 그대로 둬요. 채우기 전에 몇 권인지 먼저 알려 드려요.</p>
+      <button class="sm" id="isbnFillBtn">빈 ISBN 채우기</button>
+      <p class="msg" id="isbnFillMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">J3 한글책을 영어책으로 옮기기</h2>
       <p class="mini" style="margin:0 0 10px">책나무 한글책 중 단계가 J3인 책을 모두 영어책으로 옮겨요. 일일기록의 한글책읽기 기록도 영어책읽기로 함께 옮겨요. 영어책에 같은 책이 있으면 그 책은 그대로 둬요.</p>
       <button class="sm" id="j3Btn">J3 한글책 옮기기</button>
