@@ -1168,10 +1168,10 @@ function openMaterialPicker(ds, k){
       $('mMsg').textContent = '검색하는 중이에요…';
       try {
         const results = await searchNl(q);
-        // 책나무에 이미 있는 책을 맨 위에 보여 줘요
-        results.sort((a, b) => !!dupOf(b) - !!dupOf(a));
         $('mMsg').textContent = results.length ? '' : '검색 결과가 없어요.';
         const dupOf = r => findDup(cat, r.isbn, r.title, r.author);
+        // 책나무에 이미 있는 책을 맨 위에 보여 줘요
+        results.sort((x, y) => !!dupOf(y) - !!dupOf(x));
         $('mKwList').innerHTML = results.map((r,i) => { const d = dupOf(r), used = d && usedRefs.has(cat + ':' + d.id); return `<button data-nl="${i}" ${used ? 'disabled class="used"' : ''}>${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}${used ? ' · 입력됨' : d ? ' · 책나무에 있음' : ''}</span></button>`; }).join('');
         $('mKwList').onclick = async e => {
           const b = e.target.closest('[data-nl]'); if (!b) return;
