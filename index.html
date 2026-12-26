@@ -2914,13 +2914,17 @@ $('v-settings').addEventListener('click', async e => {
       checked++; msg.textContent = `찾는 중… ${checked}/${todo.length}`;
       return [cat, it, r];
     });
-    let n = 0, many = 0, none = 0;
+    let n = 0;
+    const manyList = [], noneList = [];
     for (const [cat, it, r] of results) {
       if (r.isbn) { if (await saveItem(cat, { ...it, isbn: r.isbn })) n++; }
-      else if (r.many) many++; else none++;
+      else if (r.many) manyList.push(it); else noneList.push(it);
     }
     btn.disabled = false;
-    msg.textContent = `ISBN ${n}권을 채웠어요. (판본 여러 개라 건너뜀 ${many}권, 못 찾음 ${none}권)`;
+    msg.textContent = `ISBN ${n}권을 채웠어요. (판본 여러 개라 건너뜀 ${manyList.length}권, 못 찾음 ${noneList.length}권)`;
+    // 건너뛴 책과 못 찾은 책 목록: 직접 고쳐야 할 책을 한눈에 볼 수 있어요
+    const listBox = (title, arr) => arr.length ? `<details style="margin-top:8px"><summary class="mini">${title} ${arr.length}권</summary><ul class="mini" style="margin:6px 0 0 18px;padding:0">${arr.map(x => `<li>${esc(x.title)}${x.author ? ` · ${esc(x.author)}` : ''}${x.stage ? ` (${esc(x.stage)})` : ''}</li>`).join('')}</ul></details>` : '';
+    $('isbnFillList').innerHTML = listBox('판본이 여러 개라 건너뛴 책', manyList) + listBox('못 찾은 책', noneList);
     return;
   }
   if (e.target.id === 'isbnFixBtn') {
@@ -3041,7 +3045,8 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목이 똑같고 글쓴이도 맞는 책이 하나의 ISBN으로만 나올 때만 채우고, 판본이 여러 개거나 못 찾은 책은 그대로 둬요. 채우기 전에 몇 권인지 먼저 알려 드려요.</p>
       <button class="sm" id="isbnFillBtn">빈 ISBN 채우기</button>
       <button class="sm" id="isbnFixBtn">ISBN 형식 정리하기</button>
-      <p class="msg" id="isbnFillMsg"></p></div>
+      <p class="msg" id="isbnFillMsg"></p>
+      <div id="isbnFillList"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
