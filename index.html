@@ -2901,53 +2901,26 @@ $('v-settings').addEventListener('change', async e => {
   }
 });
 $('v-settings').addEventListener('click', async e => {
-  if (e.target.id === 'isbnBtn') {
-    const todo = [];
-    for (const cat of Object.keys(CATS)) for (const it of Object.values(items[cat] || {})) {
-      if (it.isbn) continue;
-      const found = [...String(it.memo || '').matchAll(/ISBN\s*(?:13|10)?\s*[:：]?\s*([0-9Xx][0-9Xx\- ]{8,20})/gi)].map(m => normIsbn(m[1])).find(Boolean);
-      if (found) todo.push([cat, it, found]);
-    }
-    if (!todo.length) { $('isbnMsg').textContent = '옮길 ISBN이 없어요.'; return; }
-    if (!confirm(`메모에 적힌 ISBN ${todo.length}권을 ISBN 칸으로 옮길까요?`)) return;
-    let n = 0;
-    for (const [cat, it, isbn] of todo) { if (await saveItem(cat, { ...it, isbn })) n++; }
-    $('isbnMsg').textContent = `ISBN ${n}권을 옮겼어요.`;
-    return;
-  }
   if (e.target.id === 'isbnFillBtn') {
-    const msg = $('isbnFillMsg');
+    const msg = $('isbnFillMsg'), btn = $('isbnFillBtn');
     const todo = [];
     for (const cat of Object.keys(CATS)) for (const it of Object.values(items[cat] || {})) if (!it.isbn && it.title) todo.push([cat, it]);
     if (!todo.length) { msg.textContent = 'ISBN이 빈 책이 없어요.'; return; }
-    if (!confirm(`ISBN이 빈 책 ${todo.length}권을 온라인에서 찾아볼까요? 시간이 조금 걸려요. 찾은 책은 확인 없이 바로 채워요.`)) return;
-    const btn = $('isbnFillBtn');
+    if (!confirm(`ISBN이 빈 책 ${todo.length}권을 찾아볼까요? 찾은 책은 확인 없이 바로 채워요.`)) return;
     btn.disabled = true;
-    const sure = [];
-    let unsure = 0, none = 0;
-    for (let i = 0; i < todo.length; i++) {
-      const [cat, it] = todo[i];
-      msg.textContent = `찾는 중… ${i + 1}/${todo.length}`;
-      const res = await searchWorld(it.title).catch(() => []);
-      const tt = looseT(it.title), ta = looseT(it.author || '');
-      // 제목이 완전히 같고, 글쓴이도 맞는 결과만 봐요. 글쓴이 정보가 없으면 제목만 봐요.
-      const hits = res.filter(r => {
-        if (looseT(r.title) !== tt) return false;
-        const ra = looseT(r.author || '');
-        return !ta || !ra || ra.includes(ta) || ta.includes(ra);
-      });
-      const isbns = [...new Set(hits.map(r => normIsbn(r.isbn)).filter(Boolean))];
-      if (isbns.length === 1) sure.push([cat, it, isbns[0]]);
-      else if (isbns.length > 1) unsure++;
-      else none++;
-      await new Promise(r => setTimeout(r, 250));
+    let checked = 0;
+    const results = await runPool(todo, 4, async ([cat, it]) => {
+      const r = await findEdition(it);
+      checked++; msg.textContent = `찾는 중… ${checked}/${todo.length}`;
+      return [cat, it, r];
+    });
+    let n = 0, many = 0, none = 0;
+    for (const [cat, it, r] of results) {
+      if (r.isbn) { if (await saveItem(cat, { ...it, isbn: r.isbn })) n++; }
+      else if (r.many) many++; else none++;
     }
-    let n = 0;
-    for (const [cat, it, isbn] of sure) { if (await saveItem(cat, { ...it, isbn })) n++; }
-    msg.textContent = sure.length
-      ? `ISBN ${n}권을 채웠어요. (못 찾음 ${none}권, 판본이 여러 개라 건너뜀 ${unsure}권)`
-      : `채울 책이 없어요. (못 찾음 ${none}권, 판본이 여러 개라 건너뜀 ${unsure}권)`;
     btn.disabled = false;
+    msg.textContent = `ISBN ${n}권을 채웠어요. (판본 여러 개라 건너뜀 ${many}권, 못 찾음 ${none}권)`;
     return;
   }
   if (e.target.id === 'isbnFixBtn') {
@@ -2964,23 +2937,7 @@ $('v-settings').addEventListener('click', async e => {
     $('isbnFillMsg').textContent = `ISBN ${n}권의 형식을 정리했어요. (정리할 수 없는 값 ${bad}권은 그대로 뒀어요)`;
     return;
   }
-  if (e.target.id === 'j3Btn') {
-    const list = Object.values(items.kbook || {}).filter(x => String(x.stage || '').trim().toUpperCase() === 'J3');
-    if (!list.length) { $('j3Msg').textContent = '옮길 J3 한글책이 없어요.'; return; }
-    if (!confirm(`J3 한글책 ${list.length}권을 영어책으로 옮길까요?`)) return;
-    $('j3Msg').textContent = '옮기는 중이에요…';
-    let moved = 0, skipped = 0;
-    for (const it of list) {
-      if (findDup('ebook', it.isbn, it.title, it.author || '')) { skipped++; continue; }
-      if (!await saveItem('ebook', { ...it })) break;
-      await moveBookRefs('kbook', it.id, 'ebook');
-      if (!await removeItem('kbook', it.id)) break;
-      moved++;
-    }
-    $('j3Msg').textContent = `J3 ${moved}권을 영어책으로 옮겼어요${skipped ? `. 영어책에 같은 책이 있어 ${skipped}권은 그대로 두었어요` : ''}.`;
-    renderItems('kbook'); renderItems('ebook');
-    return;
-  }
+
   if (e.target.id === 'nopBtn') {
     const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !Number(x.pages)).map(x => ({ ...x, cat })))
       .sort((a, b) => a.cat.localeCompare(b.cat) || String(a.stage || '').localeCompare(String(b.stage || ''), 'ko') || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
@@ -3029,95 +2986,69 @@ $('v-settings').addEventListener('click', async e => {
   msg.textContent = (await saveDay(ds, patch)) ? `${ds} 기록을 저장했어요.` : '';
 });
 
-/* ---------- 설정: 아티팩트 기록 가져오기 ---------- */
+/* ---------- 설정 ---------- */
+// 빈 ISBN 채우기 도우미: 제목은 관사·부제를 뺀 기준으로 비교하고, 여러 조회 방법을 차례로 써요.
+const baseT = s => looseT(String(s || '').replace(/^\s*\(?(the|a|an)\)?\s+/i, '').split(/[:(\[]/)[0]);
+const cleanAuthor = a => String(a || '').split(/[·,;/]| and /)[0].trim();
+async function gbLookup(it){
+  const q = [`intitle:${it.title}`, it.author ? `inauthor:${cleanAuthor(it.author)}` : ''].filter(Boolean).join(' ');
+  const d = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10&printType=books`).then(r => r.json()).catch(() => ({}));
+  return (d.items || []).map(x => {
+    const v = x.volumeInfo || {}, ids = v.industryIdentifiers || [];
+    const raw = (ids.find(i => i.type === 'ISBN_13') || ids.find(i => i.type === 'ISBN_10') || {}).identifier || '';
+    return { title: v.title || '', author: (v.authors || [])[0] || '', isbn: normIsbn(raw), pages: v.pageCount || 0 };
+  });
+}
+async function olLookup(it){
+  const q = new URLSearchParams({ title: it.title, limit: '10', fields: 'title,author_name,isbn,number_of_pages_median' });
+  if (it.author) q.set('author', cleanAuthor(it.author));
+  const d = await fetch(`https://openlibrary.org/search.json?${q}`).then(r => r.json()).catch(() => ({}));
+  return (d.docs || []).map(x => {
+    const ids = x.isbn || [], raw = ids.find(v => v.length === 13) || ids[0] || '';
+    return { title: x.title || '', author: (x.author_name || [])[0] || '', isbn: normIsbn(raw), pages: x.number_of_pages_median || 0 };
+  });
+}
+// 한 권의 ISBN을 찾아요. 같은 제목·글쓴이의 판본이 하나면 채우고, 여러 개면 쪽수가 같은 판본이 하나일 때만 채워요.
+async function findEdition(it){
+  try {
+    let res = await gbLookup(it);
+    if (!res.length) res = await olLookup(it);
+    if (!res.length) res = await searchNlOnly(it.title).catch(() => []);
+    const bt = baseT(it.title), ta = looseT(cleanAuthor(it.author));
+    const hits = res.filter(r => r.isbn && baseT(r.title) === bt && (!ta || !looseT(r.author) || looseT(r.author).includes(ta) || ta.includes(looseT(r.author))));
+    const ids = [...new Set(hits.map(r => r.isbn))];
+    if (!ids.length) return { none: true };
+    if (ids.length === 1) return { isbn: ids[0] };
+    const p = Number(it.pages) || 0;
+    const same = p ? [...new Set(hits.filter(r => r.pages && Math.abs(r.pages - p) <= 2).map(r => r.isbn))] : [];
+    if (same.length === 1) return { isbn: same[0] };
+    return { many: true };
+  } catch (e) { return { none: true }; }
+}
+// 항목을 n개씩 동시에 처리하고, 결과를 원래 순서대로 돌려줘요.
+async function runPool(arr, n, fn){
+  const out = new Array(arr.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, arr.length) }, async () => { while (i < arr.length) { const k = i++; out[k] = await fn(arr[k], k); } }));
+  return out;
+}
 function renderSettings(){
   $('v-settings').innerHTML = `
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">쪽수 없는 도서 찾기</h2>
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
       <div id="nopList" style="margin-top:10px"></div></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">메모의 ISBN을 ISBN 칸으로 옮기기</h2>
-      <p class="mini" style="margin:0 0 10px">책 메모에 "ISBN"이라고 적어 둔 번호를 ISBN 칸으로 옮겨요. 이미 ISBN이 있는 책은 건너뛰어요.</p>
-      <button class="sm" id="isbnBtn">메모의 ISBN 옮기기</button>
-      <p class="msg" id="isbnMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">ISBN 빈 책을 온라인에서 채우기</h2>
       <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목이 똑같고 글쓴이도 맞는 책이 하나의 ISBN으로만 나올 때만 채우고, 판본이 여러 개거나 못 찾은 책은 그대로 둬요. 채우기 전에 몇 권인지 먼저 알려 드려요.</p>
       <button class="sm" id="isbnFillBtn">빈 ISBN 채우기</button>
       <button class="sm" id="isbnFixBtn">ISBN 형식 정리하기</button>
       <p class="msg" id="isbnFillMsg"></p></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">J3 한글책을 영어책으로 옮기기</h2>
-      <p class="mini" style="margin:0 0 10px">책나무 한글책 중 단계가 J3인 책을 모두 영어책으로 옮겨요. 일일기록의 한글책읽기 기록도 영어책읽기로 함께 옮겨요. 영어책에 같은 책이 있으면 그 책은 그대로 둬요.</p>
-      <button class="sm" id="j3Btn">J3 한글책 옮기기</button>
-      <p class="msg" id="j3Msg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
       <p class="msg" id="pdfMsg"></p>
       <div id="pdfPrev"></div></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">기록 가져오기</h2>
-      <p class="mini" style="margin:0 0 10px">아티팩트에서 내려받은 <b>artifact-export.json</b> 파일을 고르면, 월별 기록과 책·영상 목록을 옮겨요. 사진은 옮겨지지 않고 다시 올려야 해요.</p>
-      <p class="mini" style="margin:0 0 10px;color:#b3261e"><b>주의:</b> 이 기능은 일일기록을 파일 내용으로 덮어써요. 지금은 쓰지 마세요.</p>
-      <label class="fileLbl">파일 고르기<input type="file" accept="application/json,.json" id="impFile"></label>
-      <p class="msg" id="impMsg"></p></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">시리즈만 되살리기</h2>
-      <p class="mini" style="margin:0 0 10px">지운 책을 기록 파일에서 다시 가져와요. 이미 있는 책과 일일기록은 바꾸지 않아요. 일일기록 연결도 그대로 살아나요.</p>
-      <div class="row"><input id="rsName" placeholder="시리즈 이름 (예: Nate the Great)" value="Nate the Great"><input id="rsStage" placeholder="단계 (비우면 전체)" value="J4" style="max-width:9em"></div>
-      <label class="fileLbl" style="margin-top:8px">기록 파일 고르기<input type="file" accept="application/json,.json" id="rsFile"></label>
-      <p class="msg" id="rsMsg"></p></div>`;
+`;
 }
-$('v-settings').addEventListener('change', async e => {
-  if (e.target.id === 'rsFile') {
-    const f = e.target.files[0]; if (!f) return;
-    const name = $('rsName').value.trim().toLowerCase(), stage = $('rsStage').value.trim();
-    $('rsMsg').textContent = '되살리는 중…';
-    try {
-      const data = JSON.parse(await f.text());
-      let n = 0;
-      for (const cat of ['kbook','ebook','videos']) for (const id in (data[cat] || {})) {
-        const x = data[cat][id] || {};
-        if (items[cat]?.[id]) continue;                                   // 이미 있는 책은 건드리지 않아요
-        if (name && !(String(x.series||'') + ' ' + String(x.title||'')).toLowerCase().includes(name)) continue;
-        if (stage && (x.stage || '') !== stage) continue;
-        const { id: _i, cover, ...rest } = x;
-        if (await saveItem(cat, { id, ...rest, cover: isHex32(cover) ? '' : (cover || '') })) n++;
-      }
-      $('rsMsg').textContent = n ? `${n}권을 되살렸어요. 책나무에서 확인해 주세요.` : '되살릴 책이 없었어요. 이름이나 단계를 확인해 주세요.';
-    } catch (err) { $('rsMsg').textContent = '되살리지 못했어요: ' + (err.message || err); }
-    return;
-  }
-  if (e.target.id !== 'impFile') return;
-  const f = e.target.files[0]; if (!f) return;
-  $('impMsg').textContent = '가져오는 중…';
-  try {
-    const data = JSON.parse(await f.text());
-    let dayCount = 0, itemCount = 0;
-    const dayRows = [];
-    for (const mo in (data.log || {})) for (const ds in (data.log[mo].days || {})) {
-      const r = data.log[mo].days[ds] || {};
-      const clean = { ...r };
-      if (clean.p) clean.p = Object.fromEntries(Object.entries(clean.p).map(([k,v]) => [k, (v||[]).filter(x => !isHex32(x))]));
-      if (clean.r) clean.r = Object.fromEntries(Object.entries(clean.r).filter(([k]) => !isHex32(k)));
-      dayRows.push({ date: ds, data: clean, updated_at: new Date().toISOString() });
-    }
-    for (let i = 0; i < dayRows.length; i += 200) {
-      const { error } = await sb.from('days').upsert(dayRows.slice(i, i+200));
-      if (error) throw error; dayCount += Math.min(200, dayRows.length - i);
-    }
-    const itemRows = [];
-    for (const cat of ['kbook','ebook','videos']) for (const id in (data[cat] || {})) {
-      const x = data[cat][id] || {};
-      const { id: _i, cover, ...rest } = x;
-      itemRows.push({ category: cat, id, data: { ...rest, cover: isHex32(cover) ? '' : (cover || ''), score: 0 }, updated_at: new Date().toISOString() });
-    }
-    for (let i = 0; i < itemRows.length; i += 200) {
-      const { error } = await sb.from('items').upsert(itemRows.slice(i, i+200));
-      if (error) throw error; itemCount += Math.min(200, itemRows.length - i);
-    }
-    loaded = false; await loadAll();
-    $('impMsg').textContent = `기록 ${dayCount}일, 책·영상 ${itemCount}개를 옮겼어요. 사진은 다시 올려 주세요.`;
-  } catch (err) { $('impMsg').textContent = '가져오지 못했어요: ' + (err.message || err); }
-});
-
 /* ---------- 키보드 ---------- */
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
 
