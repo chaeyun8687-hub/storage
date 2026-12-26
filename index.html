@@ -1120,7 +1120,6 @@ function openMaterialPicker(ds, k){
     </div>
     ${canSearch ? `<div id="mSrch" class="hidden">
       <div class="row"><input id="mKw" placeholder="책 제목 (국립중앙도서관 검색)"><button id="mKwOk">검색</button></div>
-      <div class="row"><button id="mYes">예스24에서 찾기</button><button id="mNl">국립중앙도서관 열기</button></div>
       <div class="pick" id="mKwList"></div>
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
@@ -1169,7 +1168,9 @@ function openMaterialPicker(ds, k){
       $('mMsg').textContent = '검색하는 중이에요…';
       try {
         const results = await searchNl(q);
-        $('mMsg').textContent = results.length ? '' : '검색 결과가 없어요. 예스24에서 찾아 보세요.';
+        // 책나무에 이미 있는 책을 맨 위에 보여 줘요
+        results.sort((a, b) => !!dupOf(b) - !!dupOf(a));
+        $('mMsg').textContent = results.length ? '' : '검색 결과가 없어요.';
         const dupOf = r => findDup(cat, r.isbn, r.title, r.author);
         $('mKwList').innerHTML = results.map((r,i) => { const d = dupOf(r), used = d && usedRefs.has(cat + ':' + d.id); return `<button data-nl="${i}" ${used ? 'disabled class="used"' : ''}>${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}${used ? ' · 입력됨' : d ? ' · 책나무에 있음' : ''}</span></button>`; }).join('');
         $('mKwList').onclick = async e => {
@@ -1186,8 +1187,6 @@ function openMaterialPicker(ds, k){
         };
       } catch (err) { $('mMsg').textContent = '검색하지 못했어요: ' + err.message; }
     };
-    $('mYes').onclick = () => { const q = $('mKw').value.trim(); window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent(q), '_blank', 'noopener'); };
-    $('mNl').onclick = () => window.open('https://www.nl.go.kr/', '_blank', 'noopener');
   }
 }
 // 국립중앙도서관 제목 검색 (결과 목록)
@@ -1196,7 +1195,8 @@ function openMaterialPicker(ds, k){
 const NON_BOOK = /영상|음악|악보|지도|녹음|비디오|DVD|CD/i;
 function relevantBook(r, q){
   if (NON_BOOK.test(r.type || '')) return false;
-  const toks = String(q).split(/\s+/).map(looseT).filter(Boolean), t = looseT(r.title);
+  // 제목과 글쓴이를 함께 봐요. 그래서 작가 이름(예: jess)으로도 찾을 수 있어요.
+  const toks = String(q).split(/\s+/).map(looseT).filter(Boolean), t = looseT(r.title + ' ' + (r.author || ''));
   return toks.length > 0 && toks.every(x => t.includes(x));
 }
 async function searchNl(kwd){
@@ -1876,7 +1876,6 @@ function openBookSearch(cat){
   openModal(`
     <div class="row"><h3 class="grow">책 검색 · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
     <div class="row"><input id="bsKw" placeholder="책 제목" class="grow"><button class="primary" id="bsOk">국립중앙도서관 검색</button></div>
-    <div class="row"><button id="bsYes">예스24에서 찾기</button><span class="mini">예스24는 새 창에서 찾은 뒤 입력 창에 직접 옮겨 주세요</span></div>
     <p class="msg" id="bsMsg" aria-live="polite"></p>
     <div class="pick" id="bsList"></div>`);
   $('mClose').onclick = closeModal;
@@ -1886,7 +1885,7 @@ function openBookSearch(cat){
     $('bsMsg').textContent = '검색하는 중이에요…'; $('bsList').innerHTML = '';
     try {
       results = await searchNl(q);
-      $('bsMsg').textContent = results.length ? `${results.length}개를 찾았어요. 고르면 입력 창에 채워져요.` : '검색 결과가 없어요. 예스24에서 찾아 보세요.';
+      $('bsMsg').textContent = results.length ? `${results.length}개를 찾았어요. 고르면 입력 창에 채워져요.` : '검색 결과가 없어요.';
       $('bsList').innerHTML = results.map((r, i) => `<button data-i="${i}">${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}</span></button>`).join('');
     } catch (err) { $('bsMsg').textContent = '검색하지 못했어요: ' + err.message; }
   };
@@ -1899,7 +1898,6 @@ function openBookSearch(cat){
     const extra = r.isbn && !r.cover ? await lookupBook(r.isbn).catch(() => ({})) : {};
     openItemForm(cat, null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: r.pages || extra.pages || 0, series: '', memo: '', cover: r.cover || extra.cover || '', score: 0 });
   };
-  $('bsYes').onclick = () => window.open('https://www.yes24.com/product/search?query=' + encodeURIComponent($('bsKw').value.trim()), '_blank', 'noopener');
 }
 function openItemForm(cat, it, pre, done){
   const x = it || pre || {}, isBook = cat !== 'videos';
