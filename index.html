@@ -187,6 +187,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .xBox{margin-top:10px}
 .xTitle{font-size:14px;margin:8px 0 6px;color:var(--mute);font-weight:500}
 .xRow{display:flex;flex-wrap:wrap;gap:8px}
+.xLine{flex-wrap:nowrap;overflow-x:auto}
+.xLine .xBtn{flex:none}
 .xBtn{display:flex;align-items:center;gap:6px;padding:6px 10px;min-height:44px;text-align:left;font-size:14px}
 .xThumb{display:inline-block;width:30px;height:44px;border-radius:3px;overflow:hidden;flex:none;background:var(--sub)}
 .xThumb img{width:100%;height:100%;object-fit:cover}
@@ -1121,11 +1123,11 @@ async function hydratePhotos(){
 
 // 자료 추가 창: 목록에서 고르기 / 바코드 / 책 검색(국립중앙도서관·예스24) / 직접 입력
 // 최근 기록에서 자료를 골라요. 같은 자료는 가장 최근 기록 하나만 보고, 조건(pred)에 맞는 것만 모아요.
-function recentEntries(cat, pred, limit){
+function recentEntries(cat, pred, limit, onlyK){
   const seen = new Set(), out = [];
   for (const ds of Object.keys(days).sort().reverse())
     for (const [k] of DAY_S) {
-      if (SRC[k] !== cat) continue;
+      if (SRC[k] !== cat || (onlyK && k !== onlyK)) continue;
       for (const en of matList(ds, k)) {
         if (!en.ref || seen.has(en.ref)) continue;
         seen.add(en.ref);
@@ -1135,17 +1137,18 @@ function recentEntries(cat, pred, limit){
   return out;
 }
 // 자료 추가 창 아래에 보여 줄 것: 흘려듣기는 최근 본 영상, 책·수학은 읽는 중·진행중 자료
-function extrasHtml(cat){
+function extrasHtml(cat, k){
   const coverOf = en => { const it = items[en.ref.split(':')[0]]?.[en.ref.split(':')[1]]; return it?.cover || en.cov || ''; };
-  const card = (en, label) => { const c = coverOf(en); return `<button type="button" class="xBtn" data-add="${esc(en.ref)}" data-t="${esc(en.title||'')}">${c ? `<span class="xThumb" data-cov="${esc(c)}"></span>` : ''}<span>${esc(en.title||'')}</span>${label ? ` <span class="mini">${label}</span>` : ''}</button>`; };
+  const card = (en, label, withCover) => { const c = withCover ? coverOf(en) : ''; return `<button type="button" class="xBtn" data-add="${esc(en.ref)}" data-t="${esc(en.title||'')}">${c ? `<span class="xThumb" data-cov="${esc(c)}"></span>` : ''}<span>${esc(en.title||'')}</span>${label ? ` <span class="mini">${label}</span>` : ''}</button>`; };
   if (cat === 'videos') {
     const rec = recentEntries(cat, () => true, 3);
-    return rec.length ? `<h4 class="xTitle">최근 본 영상</h4><div class="xRow">${rec.map(en => card(en)).join('')}</div>` : '';
+    return rec.length ? `<h4 class="xTitle">최근 본 영상</h4><div class="xRow xLine">${rec.map(en => card(en, '', true)).join('')}</div>` : '';
   }
-  const isNow = cat === 'math' ? en => en.s === 'ing' : en => en.s === 'reading';
-  const label = cat === 'math' ? '진행중' : '읽는 중';
-  const now = recentEntries(cat, isNow, 20);
-  return now.length ? `<div class="xRow">${now.map(en => card(en, label)).join('')}</div>` : '';
+  // 이 과목(k)에서 진행 중인 자료만 보여요. 집중듣기는 '집듣 중', 책은 '읽는 중', 수학은 '진행중'
+  const isNow = k === 'm' ? en => en.s === 'ing' : en => en.s === 'reading';
+  const label = k === 'm' ? '진행중' : k === 'f' ? '집듣 중' : '읽는 중';
+  const now = recentEntries(cat, isNow, 20, k);
+  return now.length ? `<div class="xRow">${now.map(en => card(en, label, false)).join('')}</div>` : '';
 }
 function openMaterialPicker(ds, k){
   const cat = SRC[k], label = DAY_S.find(([x]) => x === k)[1];
@@ -1173,7 +1176,7 @@ function openMaterialPicker(ds, k){
   // 검색어를 입력하면 잠시 후 자동으로 검색해요
   let kwTimer;
   if ($('mKw')) $('mKw').oninput = () => { clearTimeout(kwTimer); kwTimer = setTimeout(() => { if ($('mKw').value.trim().length >= 2) $('mKwOk').click(); }, 500); };
-  $('mExtra').innerHTML = extrasHtml(cat);
+  $('mExtra').innerHTML = extrasHtml(cat, k);
   hydrateCovers($('mExtra'));
   $('mExtra').onclick = async e => {
     const b = e.target.closest('[data-add]'); if (!b) return;
