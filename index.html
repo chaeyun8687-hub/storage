@@ -1060,7 +1060,7 @@ function collectDay(){
       s: q('[data-ents]')?.value || 'reading',
       pf: num(q('[data-entpf]')?.value), tot: num(q('[data-enttot]')?.value),
       // 다 읽음으로 바꾸고 끝 쪽을 비워 두면, 전체 쪽수를 끝 쪽으로 자동으로 넣어요
-      pg: (() => { const pg = num(q('[data-entpg]')?.value), tot = num(q('[data-enttot]')?.value); return (q('[data-ents]')?.value === 'done' && !pg && tot) ? tot : pg; })(),
+      pg: (() => { const pg = num(q('[data-entpg]')?.value), tot = num(q('[data-enttot]')?.value) || itemPages(el.dataset.ref); return (q('[data-ents]')?.value === 'done' && !pg && tot) ? tot : pg; })(),
       sc: Number(q('[data-entrate]')?.value) || 0,
       memo: '',
     });
@@ -1078,9 +1078,25 @@ async function saveForm(){
 async function navAway(){
   if (dirty) { await saveDay(iso(cur), collectDay()); dirty = false; }
 }
-// 자료를 일일기록에 넣을 때의 처음 상태. 예전에 쪽수를 기록하고 아직 다 읽지 않은 책이면 '읽는 중'으로 시작해요.
+// 책나무에 적어 둔 쪽수 (없으면 0)
+function itemPages(ref){
+  if (!ref) return 0;
+  const [c, id] = ref.split(':');
+  return num(items[c]?.[id]?.pages);
+}
+// 다 읽음으로 바꾸면, 끝 쪽이 비어 있을 때 전체 쪽수(없으면 책나무 쪽수)를 바로 끝 쪽에 넣어요
+$('v-day').addEventListener('change', e => {
+  if (!e.target.matches('[data-ents]') || e.target.value !== 'done') return;
+  const row = e.target.closest('.entry'); if (!row) return;
+  const endEl = row.querySelector('[data-entpg]'), totEl = row.querySelector('[data-enttot]');
+  if (!endEl || endEl.value) return;
+  const t = totEl?.value || itemPages(row.dataset.ref) || '';
+  if (t) { endEl.value = t; if (totEl && !totEl.value) totEl.value = t; }
+});
+// 자료를 일일기록에 넣을 때의 처음 상태.
+// 수학은 처음 넣을 때만 '시작', 그 뒤로는 '진행중'이에요. 책은 예전에 쪽수를 기록하고 아직 다 읽지 않았으면 '읽는 중'으로 시작해요.
 function startStatus(k, ref){
-  if (k === 'm') return 'start';
+  if (k === 'm') { if (!ref) return 'start'; const [c, id] = ref.split(':'); return itemHistory(c, id).length ? 'ing' : 'start'; }
   if (!STATUS_KEYS.includes(k)) return 'done';
   if (ref) { const [cat, id] = ref.split(':'); if (itemHistory(cat, id).some(x => (x.pg || 0) > 0 && x.s !== 'done')) return 'reading'; }
   return 'done';
@@ -1665,13 +1681,15 @@ function renderShelf(){
   const part = cat => {
     const list = Object.values(items[cat] || {}).filter(x => x.home).sort(cmpItems);
     return `<div data-cat="${cat}"><h3 class="sub">${CATS[cat]} · ${list.length}권</h3>` +
-      (list.length ? `<div class="gridS">${list.map(x => unitCard(cat, { type: 'item', item: x }, idx)).join('')}</div>`
+      (list.length ? `<div class="gridS">${buildUnits(list).map(u => unitCard(cat, u, idx)).join('')}</div>`
         : '<p class="mini">집에 소장한 책이 없어요. 책 추가나 수정에서 "우리집 소장"을 체크해 주세요.</p>') + '</div>';
   };
   box.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 style="margin:0;font-size:20px" class="grow">우리집 책장</h2></div>${part('kbook')}${part('ebook')}`;
   for (const sec of box.querySelectorAll('[data-cat]')) {
     const cat = sec.dataset.cat;
     for (const row of sec.querySelectorAll('[data-open]')) row.onclick = () => openItemDetail(cat, row.dataset.open);
+    // 시리즈 카드는 책나무와 같이 펼쳐서 권 목록을 보여줘요
+    for (const row of sec.querySelectorAll('[data-series]')) row.onclick = () => openSeries(cat, row.dataset.series);
   }
   hydrateCovers(box);
 }
