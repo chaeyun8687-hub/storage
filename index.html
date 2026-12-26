@@ -898,7 +898,7 @@ function entryHtml(k, en, ds){
         ${sub ? `<div class="mini">${esc(sub)}</div>` : ''}
         ${withStatus || withPages ? `<div class="row" style="margin-top:6px">
           ${isMath ? `<select data-ents aria-label="진행 상태">${MATH_ST.map(([v, t]) => `<option value="${v}" ${(en.s || 'start') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
-          ${withPages ? `<input type="number" min="0" data-entpf value="${en.pf || (prev ? prev + 1 : '')}" placeholder="시작" aria-label="시작 쪽" style="width:5.5em"><span class="mini">~</span><input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="끝" aria-label="끝 쪽" style="width:5.5em"><span class="mini">쪽 · 전체</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:5.5em"><span class="mini">쪽</span>` : ''}
+          ${withPages ? `<span class="pgWrap"${en.s === 'done' && !(Number(en.pf || (prev ? prev + 1 : 0)) > 1) ? ' hidden' : ''}><input type="number" min="0" data-entpf value="${en.pf || (prev ? prev + 1 : '')}" placeholder="시작" aria-label="시작 쪽" style="width:5.5em"><span class="mini">~</span><input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="끝" aria-label="끝 쪽" style="width:5.5em"><span class="mini">쪽 · 전체</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:5.5em"><span class="mini">쪽</span></span>` : ''}
         </div>` : ''}
         ${prevHint}
         ${withRating ? `<div class="row" style="margin-top:6px"><span class="mini">평점</span><select data-entrate aria-label="평점">${rateSel(en.sc)}</select></div>` : ''}
@@ -981,7 +981,8 @@ function dayViewHtml(ds, d){
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
-      const pg = pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
+      // 한 번에 다 읽은 책은 쪽수를 보이지 않아요. 읽는 중이거나, 나눠서 읽은 책(시작 쪽이 2쪽 이상)만 보여요.
+      const pg = (en.s !== 'done' || Number(en.pf) > 1) && pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = k === 'm' ? ` <span class="mini">(${en.s === 'done' ? '완북' : en.s === 'ing' ? '진행중' : '시작'})</span>`
         : STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
@@ -1086,6 +1087,10 @@ function itemPages(ref){
 }
 // 다 읽음으로 바꾸면, 끝 쪽이 비어 있을 때 전체 쪽수(없으면 책나무 쪽수)를 바로 끝 쪽에 넣어요
 $('v-day').addEventListener('change', e => {
+  if (e.target.matches('[data-ents]')) {   // 읽는 중으로 바꾸면 쪽수 칸을 보이고, 다 읽음이면 나눠 읽은 경우만 보여요
+    const r = e.target.closest('.entry'), pw = r?.querySelector('.pgWrap');
+    if (pw) pw.hidden = e.target.value === 'done' && !(Number(r.querySelector('[data-entpf]')?.value) > 1);
+  }
   if (!e.target.matches('[data-ents]') || e.target.value !== 'done') return;
   const row = e.target.closest('.entry'); if (!row) return;
   const endEl = row.querySelector('[data-entpg]'), totEl = row.querySelector('[data-enttot]');
