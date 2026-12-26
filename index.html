@@ -180,9 +180,16 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dvHead span{color:var(--mute)}
 .dvHead .dvTime,.dvHead .dvCount{color:var(--ink)}
 .dvStrip{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding-bottom:4px}
-.dvCard .dvStrip{flex-wrap:wrap;overflow:visible}
-.dvCard .dvList{margin:4px 0 12px}
-.dvCard .dvList .dvRow{padding-top:4px;padding-bottom:4px}
+.dvCard .dvStrip{flex-wrap:wrap;overflow:visible;margin:6px 0 2px}
+.dvCard .dvList{margin:2px 0 8px}
+.dvCard .dvList .dvRow{padding-top:1px;padding-bottom:1px}
+.dvCard .dvList .dvTxt{line-height:1.35}
+.xBox{margin-top:10px}
+.xTitle{font-size:14px;margin:8px 0 6px;color:var(--mute);font-weight:500}
+.xRow{display:flex;flex-wrap:wrap;gap:8px}
+.xBtn{display:flex;align-items:center;gap:6px;padding:6px 10px;min-height:44px;text-align:left;font-size:14px}
+.xThumb{display:inline-block;width:30px;height:44px;border-radius:3px;overflow:hidden;flex:none;background:var(--sub)}
+.xThumb img{width:100%;height:100%;object-fit:cover}
 .dvThumb{width:46px;height:64px;flex:none;border-radius:4px;background:var(--sub);overflow:hidden;display:grid;place-items:center;font-size:10px;color:var(--mute);text-align:center;line-height:1.2}
 .dvThumb img{width:100%;height:100%;object-fit:cover;display:block}
 .fWrap{position:relative;display:block}
@@ -349,7 +356,7 @@ let items = { kbook:{}, ebook:{}, videos:{}, math:{} };   // 목록
 let plan = { l:60, f:40, e:60, k:60, m:60 };
 // 날짜별 계획: 그 날을 포함한 기간 계획이 있으면 그 계획, 없으면 기본 하루 계획
 const planOn = ds => { const per = (plan.periods || []).filter(p => p.start <= ds && ds <= p.end).pop(); return per ? per.plan || {} : plan; };
-let view = 'day', cur = new Date(), wk = null, yr = new Date().getFullYear();
+let view = new URLSearchParams(location.search).get('view') || 'day', cur = new Date(), wk = null, yr = new Date().getFullYear();
 let loaded = false;
 
 /* ---------- 날짜·숫자 ---------- */
@@ -744,8 +751,13 @@ function setView(v){
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'v-' + v;
   render();
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => setView(MENU[b.dataset.m].subs[0][0]));
-$('subnav').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setView(b.dataset.v); };
+// Ctrl(또는 Cmd)과 함께 누르면 새 창에서 그 메뉴를 열어요
+function openNewTab(v, e){
+  if (!(e.ctrlKey || e.metaKey)) return false;
+  e.preventDefault(); window.open(location.pathname + '?view=' + encodeURIComponent(v), '_blank', 'noopener'); return true;
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = e => { const v = MENU[b.dataset.m].subs[0][0]; if (!openNewTab(v, e)) setView(v); });
+$('subnav').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && !openNewTab(b.dataset.v, e)) setView(b.dataset.v); };
 
 function render(){
   if (!me || !loaded) return;
@@ -972,7 +984,7 @@ function dayViewHtml(ds, d){
         : STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       // 읽는 중인 책은 쪽수를 '(읽는 중)' 바로 옆에 보여요
-      const pgInline = STATUS_KEYS.includes(k) && en.s !== 'done' && pg ? ` ${pg}` : '';
+      const pgInline = pg ? ` ${pg}` : '';
       return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${pgInline}${rate}</div>${pg && !pgInline ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
     });
     const thumbsArr = list.map(en => {
@@ -1044,7 +1056,9 @@ function collectDay(){
     out.mat[el.dataset.k].push({
       id: el.dataset.id, ref: el.dataset.ref, title: el.dataset.title,
       s: q('[data-ents]')?.value || 'reading',
-      pf: num(q('[data-entpf]')?.value), pg: num(q('[data-entpg]')?.value), tot: num(q('[data-enttot]')?.value),
+      pf: num(q('[data-entpf]')?.value), tot: num(q('[data-enttot]')?.value),
+      // 다 읽음으로 바꾸고 끝 쪽을 비워 두면, 전체 쪽수를 끝 쪽으로 자동으로 넣어요
+      pg: (() => { const pg = num(q('[data-entpg]')?.value), tot = num(q('[data-enttot]')?.value); return (q('[data-ents]')?.value === 'done' && !pg && tot) ? tot : pg; })(),
       sc: Number(q('[data-entrate]')?.value) || 0,
       memo: '',
     });
@@ -1106,6 +1120,33 @@ async function hydratePhotos(){
 }
 
 // 자료 추가 창: 목록에서 고르기 / 바코드 / 책 검색(국립중앙도서관·예스24) / 직접 입력
+// 최근 기록에서 자료를 골라요. 같은 자료는 가장 최근 기록 하나만 보고, 조건(pred)에 맞는 것만 모아요.
+function recentEntries(cat, pred, limit){
+  const seen = new Set(), out = [];
+  for (const ds of Object.keys(days).sort().reverse())
+    for (const [k] of DAY_S) {
+      if (SRC[k] !== cat) continue;
+      for (const en of matList(ds, k)) {
+        if (!en.ref || seen.has(en.ref)) continue;
+        seen.add(en.ref);
+        if (pred(en) && out.length < limit) out.push(en);
+      }
+    }
+  return out;
+}
+// 자료 추가 창 아래에 보여 줄 것: 흘려듣기는 최근 본 영상, 책·수학은 읽는 중·진행중 자료
+function extrasHtml(cat){
+  const coverOf = en => { const it = items[en.ref.split(':')[0]]?.[en.ref.split(':')[1]]; return it?.cover || en.cov || ''; };
+  const card = (en, label) => { const c = coverOf(en); return `<button type="button" class="xBtn" data-add="${esc(en.ref)}" data-t="${esc(en.title||'')}">${c ? `<span class="xThumb" data-cov="${esc(c)}"></span>` : ''}<span>${esc(en.title||'')}</span>${label ? ` <span class="mini">${label}</span>` : ''}</button>`; };
+  if (cat === 'videos') {
+    const rec = recentEntries(cat, () => true, 3);
+    return rec.length ? `<h4 class="xTitle">최근 본 영상</h4><div class="xRow">${rec.map(en => card(en)).join('')}</div>` : '';
+  }
+  const isNow = cat === 'math' ? en => en.s === 'ing' : en => en.s === 'reading';
+  const label = cat === 'math' ? '진행중' : '읽는 중';
+  const now = recentEntries(cat, isNow, 20);
+  return now.length ? `<div class="xRow">${now.map(en => card(en, label)).join('')}</div>` : '';
+}
 function openMaterialPicker(ds, k){
   const cat = SRC[k], label = DAY_S.find(([x]) => x === k)[1];
   const canBarcode = cat === 'kbook' || cat === 'ebook' || cat === 'math';
@@ -1124,10 +1165,21 @@ function openMaterialPicker(ds, k){
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
     <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div id="mExtra" class="xBox"></div>
     <div class="row"><button class="primary" id="mAddSel" disabled>선택한 0권 추가</button><span class="mini">여러 권을 누른 뒤 한 번에 추가해요</span></div>
     <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
     <p class="msg" id="mMsg" aria-live="polite"></p>`);
   $('mClose').onclick = closeModal;
+  // 검색어를 입력하면 잠시 후 자동으로 검색해요
+  let kwTimer;
+  if ($('mKw')) $('mKw').oninput = () => { clearTimeout(kwTimer); kwTimer = setTimeout(() => { if ($('mKw').value.trim().length >= 2) $('mKwOk').click(); }, 500); };
+  $('mExtra').innerHTML = extrasHtml(cat);
+  hydrateCovers($('mExtra'));
+  $('mExtra').onclick = async e => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    await addEntry(ds, k, { ref: b.dataset.add, title: items[b.dataset.add.split(':')[0]]?.[b.dataset.add.split(':')[1]]?.title || b.dataset.t });
+    closeModal(); renderDay();
+  };
   $('mQ').oninput = () => { const q = looseT($('mQ').value.trim()); for (const b of $('mList').querySelectorAll('[data-pick]')) b.hidden = !!q && !looseT(b.textContent).includes(q); };
   // 여러 권을 눌러 고른 뒤 한 번에 추가해요
   const picked = new Set();
