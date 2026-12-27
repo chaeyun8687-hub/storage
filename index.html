@@ -1885,9 +1885,9 @@ function readIndex(){
 }
 // 표시: 영상=본 것 ✓, 영어책=영어책읽기 완료 ✓, 집중듣기만=♪, 한글책=완료 ✓, 읽는 중=표시 없음
 const markOf = (cat, id, idx) => {
-  const o = idx[cat + ':' + id]; if (!o) return '';
+  const o = idx[cat + ':' + id] || {};
   if (cat === 'videos') return o.any ? 'read' : '';
-  if (cat === 'ebook') return o.e ? 'read' : (o.f ? 'listen' : '');
+  if (cat === 'ebook') { const imported = (items[cat]?.[id]?.readLog || []).length > 0; return (o.e || imported) ? 'read' : (o.f ? 'listen' : ''); }
   return o.done ? 'read' : '';
 };
 const isRead = (cat, id, idx) => !!markOf(cat, id, idx);
@@ -2019,7 +2019,10 @@ function itemHistory(cat, id){
       for (const en of matList(ds, k)) if (en.ref === ref) out.push({ ...en, ds, k });
     }
   }
-  return out;
+  // 엑셀로 가져온 읽은 기록 (일일기록에는 넣지 않고 책 정보에만 있어요)
+  const [c0, id0] = [cat, id], it0 = items[c0]?.[id0];
+  for (const r of (it0?.readLog || [])) out.push({ id: 'log-' + r.date, ref, title: it0.title, s: 'done', sc: Number(r.rate) || 0, pg: 0, tot: 0, memo: '', ds: r.date, k: 'e', cnt: Number(r.n) || 1, imported: true });
+  return out.sort((a, b) => b.ds.localeCompare(a.ds));
 }
 function openItemDetail(cat, id){
   const it = items[cat]?.[id]; if (!it) return;
@@ -3198,11 +3201,20 @@ async function importReadBooks(file, msg){
   for (const r of reads) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
   let created = 0, existed = 0; const toCreate = [], bookOf = [];
   msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
-  for (const g of groups.values()) {
+  // 책마다 읽은 날짜와 횟수를 모아요
+  const logOf = new Map();
+  for (const r of reads) {
+    const k = looseT(r.title), arr = logOf.get(k) || [];
+    let x = arr.find(y => y.date === r.date);
+    if (!x) { x = { date: r.date, n: 0, rate: r.rate }; arr.push(x); }
+    x.n++; logOf.set(k, arr);
+  }
+  for (const [gk, g] of groups) {
+    const readLog = logOf.get(gk) || [];
     let it = findDup('ebook', null, g.title, g.author);
     if (it) {
       existed++;
-      const patch = {};
+      const patch = { readLog };
       if (!it.stage && g.stage) patch.stage = g.stage;
       if (!it.author && g.author) patch.author = g.author;
       if (!it.series && g.series) patch.series = g.series;
@@ -3211,7 +3223,7 @@ async function importReadBooks(file, msg){
       if (Object.keys(patch).length) await saveItem('ebook', { ...it, ...patch });
       it = items.ebook[it.id];
     } else {
-      it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.pages, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
+      it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.pages, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home, readLog };
       items.ebook ||= {}; items.ebook[it.id] = it;   // 바로 목록에 넣어, 같은 실행 안에서 중복으로 만들지 않아요
       toCreate.push(it); created++;
     }
