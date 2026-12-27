@@ -3092,6 +3092,111 @@ async function runPool(arr, n, fn){
   await Promise.all(Array.from({ length: Math.min(n, arr.length) }, async () => { while (i < arr.length) { const k = i++; out[k] = await fn(arr[k], k); } }));
   return out;
 }
+/* ---------- 읽은 영어책 목록(엑셀) 가져오기 ---------- */
+const READ_RATE_MAP = { '아주 재미있다.': 5, '재미있다.': 4, '보통이다.': 3, '재미없다.': 2, '아주 재미없다.': 1 };
+// 엑셀 도구(SheetJS)는 필요할 때만 불러와요.
+async function loadXlsx(){
+  if (window.XLSX) return window.XLSX;
+  await new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    sc.onload = res;
+    sc.onerror = () => rej(new Error('엑셀 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'));
+    document.head.appendChild(sc);
+  });
+  return window.XLSX;
+}
+// 엑셀의 한 줄을 읽기 기록 한 건으로 바꿔요. 제목의 [단계]는 단계 칸으로 옮겨요.
+function parseReadBooks(buf){
+  const X = window.XLSX;
+  const wb = X.read(buf, { type: 'array' });
+  const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  const out = []; let skipped = 0;
+  for (const r of rows) {
+    const raw = String(r['책제목'] ?? '').trim();
+    const m = raw.match(/^\[([^\]]*)\]\s*/);
+    const title = (m ? raw.slice(m[0].length) : raw).trim();
+    const date = String(r['읽은날짜'] ?? '').trim().slice(0, 10);
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skipped++; continue; }
+    out.push({
+      title, date,
+      stage: m ? m[1].trim() : '',
+      author: String(r['작가(글)'] ?? '').trim(),
+      series: String(r['시리즈'] ?? '').trim(),
+      pages: Number(r['쪽수']) || 0,
+      home: String(r['우리집책장'] ?? '').trim().toUpperCase() === 'O',
+      rate: READ_RATE_MAP[String(r['평가'] ?? '').trim()] || 0,
+    });
+  }
+  return { out, skipped };
+}
+// 읽은 책을 책나무에 등록하고, 읽은날짜마다 영어책읽기 기록을 넣어요.
+// 같은 책·같은 날짜는 다시 넣지 않아서, 중간에 멈춰도 다시 가져오면 이어서 채워져요.
+async function importReadBooks(file, msg){
+  await loadXlsx();
+  const { out: reads, skipped } = parseReadBooks(await file.arrayBuffer());
+  if (!reads.length) { msg.textContent = '가져올 읽은 책이 없어요. 읽은날짜·책제목 칸을 확인해 주세요.'; return; }
+  // 1) 책 등록: 같은 책(제목·글쓴이 기준)은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
+  const groups = new Map();
+  for (const r of reads) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
+  let created = 0, existed = 0; const bookOf = new Map();
+  msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
+  for (const [k, g] of groups) {
+    let it = findDup('ebook', null, g.title, g.author);
+    if (it) {
+      existed++;
+      const patch = {};
+      if (!it.stage && g.stage) patch.stage = g.stage;
+      if (!it.author && g.author) patch.author = g.author;
+      if (!it.series && g.series) patch.series = g.series;
+      if (!Number(it.pages) && g.pages) patch.pages = g.pages;
+      if (g.home && !it.home) patch.home = true;
+      if (Object.keys(patch).length) await saveItem('ebook', { ...it, ...patch });
+      it = items.ebook[it.id];
+    } else {
+      it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.pages, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
+      if (!await saveItem('ebook', it)) return;
+      created++;
+    }
+    bookOf.set(k, it);
+  }
+  // 2) ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
+  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
+  let filled = 0, covers = 0, many = 0, none = 0, done = 0;
+  await runPool(todo, 4, async it => {
+    const r = await findEdition(it);
+    done++; msg.textContent = `ISBN·표지 찾는 중… ${done}/${todo.length}`;
+    if (!r.isbn) { if (r.many) many++; else none++; return; }
+    const b = await lookupBook(r.isbn).catch(() => ({}));
+    const cur = items.ebook[it.id] || it;
+    const next = { ...cur, isbn: r.isbn, cover: b.cover || cur.cover || '', pages: Number(cur.pages) || b.pages || 0, author: cur.author || b.author || '' };
+    if (b.cover) covers++;
+    filled++;
+    await saveItem('ebook', next);
+    bookOf.set(looseT(it.title), next);
+  });
+  // 3) 읽은날짜마다 영어책읽기 기록을 넣어요 (같은 책이 이미 그날 있으면 건너뛰어요)
+  const byDate = {};
+  for (const r of reads) (byDate[r.date] ||= []).push(r);
+  let added = 0, dupDay = 0; const dates = Object.keys(byDate).sort();
+  for (let i = 0; i < dates.length; i++) {
+    const ds = dates[i];
+    msg.textContent = `일일기록 넣는 중… ${i + 1}/${dates.length}일`;
+    const old = rec(ds);
+    const list = [...((old.mat || {}).e || [])];
+    const have = new Set(list.map(x => x.ref));
+    let changed = false;
+    for (const r of byDate[ds]) {
+      const it = bookOf.get(looseT(r.title)); if (!it) continue;
+      const ref = `ebook:${it.id}`;
+      if (have.has(ref)) { dupDay++; continue; }
+      have.add(ref); changed = true; added++;
+      list.push({ id: uid(), ref, title: it.title, s: 'done', pg: 0, tot: 0, sc: r.rate, memo: '', cov: '' });
+    }
+    if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), e: list } })) return;
+  }
+  msg.textContent = `완료: 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '');
+}
 function renderSettings(){
   $('v-settings').innerHTML = `
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">쪽수 없는 도서 찾기</h2>
@@ -3104,6 +3209,10 @@ function renderSettings(){
       <button class="sm" id="isbnFixBtn">ISBN 형식 정리하기</button>
       <p class="msg" id="isbnFillMsg"></p>
       <div id="isbnFillList"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 영어책 목록 가져오기</h2>
+      <p class="mini" style="margin:0 0 10px">엑셀의 읽은 영어책을 책나무에 등록하고, 읽은날짜마다 영어책읽기 기록을 넣어요. 이미 있는 책과 기록은 다시 넣지 않아요. 등록할 때 ISBN과 표지를 온라인에서 찾아 함께 채워요.</p>
+      <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="bkXls"></label>
+      <p class="msg" id="bkXlsMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
@@ -3111,6 +3220,16 @@ function renderSettings(){
       <div id="pdfPrev"></div></div>
 `;
 }
+$('v-settings').addEventListener('change', async e => {
+  if (e.target.id !== 'bkXls') return;
+  const input = e.target, msg = $('bkXlsMsg');
+  const file = input.files?.[0];
+  if (!file) return;
+  input.disabled = true;
+  try { await importReadBooks(file, msg); }
+  catch (err) { msg.textContent = '가져오지 못했어요: ' + err.message; }
+  input.disabled = false; input.value = '';
+});
 /* ---------- 키보드 ---------- */
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
 
