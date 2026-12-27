@@ -266,15 +266,16 @@ tr.tot td{background:var(--sub);font-weight:700}
 .anaT th:last-child,.anaT td:last-child{border-right:0}
 .anaT th{text-align:center;font-weight:500}
 .anaT td{text-align:right}
-.anaT .barCell{text-align:left;min-width:180px}
-.anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:inline-block;width:70%;vertical-align:middle;margin-right:14px}
+.anaT .barCell{text-align:left;min-width:180px;position:relative}
+.anaT .bar{position:relative;height:14px;background:var(--sub);border-radius:4px;display:block;width:calc(100% - 60px);vertical-align:middle}
 .anaT .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pink);border-radius:4px}
 .anaT .bar i.part{background:#c9c9c9}
 .anaT .bar i.over{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%)}
-.anaT .barCell b{margin-left:6px;font-size:13px}
+.anaT .barCell b{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:13px}
 .anaT tr.tot th,.anaT tr.tot td{font-weight:700;background:var(--sub)}
 .anaT tr.sub th,.anaT tr.sub td{background:#fff3f7}
 .anaT.wk td,.anaT.wk th{text-align:right;white-space:nowrap}
+.anaT.wk tr.tot th,.anaT.wk tr.tot td{font-weight:400}
 .anaT.wk th{text-align:center}
 .anaT td:first-child,.anaT th:first-child{text-align:center}
 /* 모바일: 결과분석을 가로 스크롤 없이 한 화면에 보이도록 줄여요 */
@@ -284,8 +285,8 @@ tr.tot td{background:var(--sub);font-weight:700}
   .anaT.wk th,.anaT.wk td{font-size:8px;padding:3px 0;white-space:nowrap;letter-spacing:-.3px;overflow:hidden}
   .anaT.wk th:first-child,.anaT.wk td:first-child{width:50px}
   .anaT .barCell{min-width:0}
-  .anaT .bar{width:50%}
-  .anaT .barCell b{font-size:10px;margin-left:3px}
+  .anaT .bar{width:calc(100% - 38px)}
+  .anaT .barCell b{font-size:10px;right:4px}
   .tbl{overflow-x:hidden}
 }
 /* 모바일 보정: 책나무 분류 버튼 한 줄, 오늘 결과분석 칸 비율, 주간·월별 표를 한 화면에 */
@@ -973,7 +974,7 @@ function analysisHtml(ds){
   const wRow = (n, ks, cls='') => {
     const days = days7.map(x => ks.reduce((a,k) => a + val(x,k), 0));
     const week = days.reduce((a,v) => a + v, 0), pl = planWeek(ks);
-    return `<tr class="${cls}"><th>${n}</th>${days.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td><b>${fmtHM(week)}</b></td><td>${fmtHM(Math.round(week/7))}</td><td>${fmtHM(pl)}</td><td>${pct(week, pl)}%</td></tr>`;
+    return `<tr class="${cls}"><th>${n}</th>${days.map(v => `<td>${fmtHM(v)}</td>`).join('')}<td>${fmtHM(week)}</td><td>${fmtHM(Math.round(week/7))}</td><td>${fmtHM(pl)}</td><td>${pct(week, pl)}%</td></tr>`;
   };
   const weekRows = [
     wRow('흘려듣기', ['l']), wRow('집중듣기', ['f']), wRow('영어책읽기', ['e']),
