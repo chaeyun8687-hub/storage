@@ -305,6 +305,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 /* 바코드 버튼: PC에서는 숨기고 모바일에서만 보여요 */
 .bcBtn{display:none}
 @media (max-width:640px){.bcBtn{display:inline-block}}
+/* 주간 결과분석: 주간 합계·일평균·계획·달성률 칸을 합계 행과 같은 배경색으로 */
+.anaT.wk tr:not(.sub):not(.tot) td:nth-child(n+9){background:var(--sub)}
 </style>
 </head>
 <body>
@@ -2066,8 +2068,7 @@ function addClearButtons(root){
 function openBookSearch(cat){
   openModal(`
     <div class="row"><h3 class="grow">직접 추가 · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
-    <div class="row"><input id="bsKw" placeholder="책 제목" class="grow"><button class="primary" id="bsOk">국립중앙도서관 검색</button></div>
-    <div class="row"><button id="bsManual">찾는 책이 없으면 직접 입력하기</button></div>
+    <div class="row"><input id="bsKw" placeholder="책 제목" class="grow"><button class="primary" id="bsOk">검색</button><button id="bsManual">직접추가</button></div>
     <p class="msg" id="bsMsg" aria-live="polite"></p>
     <div class="pick" id="bsList"></div>`);
   $('mClose').onclick = closeModal;
