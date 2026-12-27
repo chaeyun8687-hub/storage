@@ -3026,6 +3026,10 @@ $('v-settings').addEventListener('click', async e => {
     return;
   }
 
+  if (e.target.id === 'clearEngBtn') {
+    await clearEnglishEntries('2026-03-01', '2026-10-31', $('clearEngMsg'));
+    return;
+  }
   if (e.target.id === 'dupBtn') {
     const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).map(x => ({ ...x, cat })));
     const used = new Set(), groups = [];
@@ -3184,19 +3188,17 @@ async function saveItemsBulk(cat, arr){
   }
   return true;
 }
-// 읽은 책을 책나무에 등록하고, 읽은날짜마다 영어책읽기 기록을 넣어요.
-// 순서: ① 책 등록 ② 일일기록 연동 ③ ISBN·표지 찾기 (③은 오래 걸려서 맨 뒤에 둬요).
-// 같은 책·같은 날짜는 다시 넣지 않아서, 중간에 멈춰도 다시 가져오면 이어서 채워져요.
+// 읽은 영어책 목록을 책나무에 등록해요. 같은 책은 다시 만들지 않고, ISBN·표지는 온라인에서 찾아 채워요.
 async function importReadBooks(file, msg){
   await loadXlsx();
   const { out: reads, skipped } = parseReadBooks(await file.arrayBuffer());
-  if (!reads.length) { msg.textContent = '가져올 읽은 책이 없어요. 읽은날짜·책제목 칸을 확인해 주세요.'; return; }
+  if (!reads.length) { msg.textContent = '가져올 읽은 책이 없어요. 책제목 칸을 확인해 주세요.'; return; }
   // ① 책 등록: 같은 책(제목·글쓴이 기준)은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
   const groups = new Map();
   for (const r of reads) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
-  let created = 0, existed = 0; const bookOf = new Map(), toCreate = [];
-  msg.textContent = `① 책 ${groups.size}권을 등록하는 중이에요…`;
-  for (const [k, g] of groups) {
+  let created = 0, existed = 0; const toCreate = [], bookOf = [];
+  msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
+  for (const g of groups.values()) {
     let it = findDup('ebook', null, g.title, g.author);
     if (it) {
       existed++;
@@ -3210,51 +3212,18 @@ async function importReadBooks(file, msg){
       it = items.ebook[it.id];
     } else {
       it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.pages, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
+      items.ebook ||= {}; items.ebook[it.id] = it;   // 바로 목록에 넣어, 같은 실행 안에서 중복으로 만들지 않아요
       toCreate.push(it); created++;
     }
-    bookOf.set(k, it);
+    bookOf.push(it);
   }
   if (!await saveItemsBulk('ebook', toCreate)) return;
-  // ② 일일기록 연동: 읽은날짜마다 영어책읽기 기록을 넣어요 (같은 책이 이미 그날 있으면 건너뛰어요)
-  const byDate = {};
-  for (const r of reads) (byDate[r.date] ||= []).push(r);
-  let added = 0, dupDay = 0, dropped = []; const dates = Object.keys(byDate).sort();
-  for (let i = 0; i < dates.length; i++) {
-    const ds = dates[i];
-    msg.textContent = `② 일일기록 넣는 중… ${i + 1}/${dates.length}일`;
-    const old = rec(ds);
-    let list = [...((old.mat || {}).e || [])];
-    // 같은 날 같은 책은 한 줄로 묶고, 읽은 횟수(cnt)를 적어요
-    const per = new Map();
-    for (const r of byDate[ds]) {
-      const it = bookOf.get(looseT(r.title)); if (!it) continue;
-      const ref = `ebook:${it.id}`;
-      const g = per.get(ref) || { it, n: 0, rate: r.rate };
-      g.n++; per.set(ref, g);
-    }
-    let changed = false;
-    // 엑셀 목록은 3월부터의 전체 기록이라, 이 날짜에 엑셀에 없는 영어책 기록은 잘못 연결된 것으로 보고 뺐어요
-    list = list.filter(x => { if (x.ref && x.ref.startsWith('ebook:') && !per.has(x.ref)) { dropped.push(`${ds} ${x.title}`); changed = true; return false; } return true; });
-    for (const [ref, g] of per) {
-      const idx = list.findIndex(x => x.ref === ref);
-      if (idx >= 0) {
-        // 이미 있는 기록은 파일의 횟수에 맞춰요 (예전에 잘못 합쳐진 횟수도 여기서 고쳐져요)
-        const cur = Number(list[idx].cnt) || 1;
-        if (cur !== g.n) { const { cnt, ...rest } = list[idx]; list[idx] = g.n > 1 ? { ...rest, cnt: g.n } : rest; changed = true; added++; }
-        else dupDay++;
-        continue;
-      }
-      changed = true; added++;
-      list.push({ id: uid(), ref, title: g.it.title, s: 'done', pg: 0, tot: 0, sc: g.rate, memo: '', cov: '', ...(g.n > 1 ? { cnt: g.n } : {}) });
-    }
-    if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), e: list } })) return;
-  }
-  // ③ ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
-  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
+  // ② ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
+  const todo = [...new Set(bookOf)].filter(it => !it.isbn);
   let filled = 0, covers = 0, many = 0, none = 0, done = 0;
   await runPool(todo, 4, async it => {
     const r = await findEdition(it);
-    done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
+    done++; msg.textContent = `② ISBN·표지 찾는 중… ${done}/${todo.length}`;
     if (!r.isbn) { if (r.many) many++; else none++; return; }
     const b = await lookupBook(r.isbn).catch(() => ({}));
     const cur = items.ebook[it.id] || it;
@@ -3262,11 +3231,25 @@ async function importReadBooks(file, msg){
     if (b.cover) covers++;
     filled++;
     await saveItem('ebook', next);
-    bookOf.set(looseT(it.title), next);
   });
-  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '') + (dropped.length ? ` · 잘못 연결된 기록 ${dropped.length}건 정리 (예: ${dropped.slice(0, 3).join(', ')})` : '');
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 제목이 없어 건너뜀 ${skipped}줄` : '');
   msg.textContent = summary;
   alert(summary);
+}
+// 일일기록의 영어책읽기 기록을 기간 안에서 모두 지워요. 책나무의 책은 그대로 남아요.
+async function clearEnglishEntries(from, to, msg){
+  const targets = Object.keys(days).filter(ds => ds >= from && ds <= to && ((days[ds]?.mat || {}).e || []).length);
+  const total = targets.reduce((a, ds) => a + days[ds].mat.e.length, 0);
+  if (!targets.length) { msg.textContent = '지울 영어책읽기 기록이 없어요.'; return; }
+  if (!confirm(`${from} ~ ${to} 사이의 영어책읽기 기록 ${total}건(${targets.length}일)을 지울까요? 되돌릴 수 없어요.`)) return;
+  for (let i = 0; i < targets.length; i++) {
+    const ds = targets[i];
+    msg.textContent = `지우는 중… ${i + 1}/${targets.length}일`;
+    const old = rec(ds);
+    if (!await saveDay(ds, { mat: { ...(old.mat || {}), e: [] } })) return;
+  }
+  msg.textContent = `완료됐어요! 영어책읽기 기록 ${total}건(${targets.length}일)을 지웠어요.`;
+  alert(msg.textContent);
 }
 function renderSettings(){
   $('v-settings').innerHTML = `
@@ -3285,9 +3268,13 @@ function renderSettings(){
       <p class="msg" id="isbnFillMsg"></p>
       <div id="isbnFillList"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 영어책 목록 가져오기</h2>
-      <p class="mini" style="margin:0 0 10px">엑셀의 읽은 영어책을 책나무에 등록하고, 읽은날짜마다 영어책읽기 기록을 넣어요. 이미 있는 책과 기록은 다시 넣지 않아요. 등록할 때 ISBN과 표지를 온라인에서 찾아 함께 채워요.</p>
+      <p class="mini" style="margin:0 0 10px">엑셀의 읽은 영어책을 책나무에 등록해요. 이미 있는 책은 다시 만들지 않아요. 등록할 때 ISBN과 표지를 온라인에서 찾아 함께 채워요. 일일기록에는 넣지 않아요.</p>
       <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="bkXls"></label>
       <p class="msg" id="bkXlsMsg"></p></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">영어책읽기 기록 지우기 (3월~10월)</h2>
+      <p class="mini" style="margin:0 0 10px">일일기록의 영어책읽기 기록 중 2026년 3월 1일부터 10월 31일까지의 기록을 모두 지워요. 책나무의 책은 그대로 남아요.</p>
+      <button class="sm" id="clearEngBtn">3월~10월 영어책읽기 기록 지우기</button>
+      <p class="msg" id="clearEngMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
