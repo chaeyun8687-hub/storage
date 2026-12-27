@@ -2017,20 +2017,49 @@ function renderList(cat){
   markSel(cat);
 }
 
-function openSeries(cat, name){
+// 여러 책을 한 번에 지워요 (200권씩 나눠서)
+async function removeItemsBulk(cat, ids){
+  let ok = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { error } = await sb.from('items').delete().eq('category', cat).in('id', chunk);
+    if (error) { alert('지우지 못했어요: ' + error.message); break; }
+    chunk.forEach(id => delete items[cat][id]);
+    ok += chunk.length;
+  }
+  return ok;
+}
+function openSeries(cat, name, ss){
+  const st = ss || { on: false, sel: new Set() };
   const list = Object.values(items[cat] || {}).filter(x => seriesName(x) === name).sort((a,b) => seriesVol(a) - seriesVol(b));
   const idx = readIndex();
   openModal(`
     <div class="row"><h3 class="grow">${esc(name)} <span class="mini">${list.length}권</span></h3><button class="sm" id="mClose">닫기</button></div>
-    <div class="row"><button class="sm" id="sRename">이름 바꾸기</button><button class="sm" id="sUngroup">묶음 해제</button><button class="sm" id="sDelAll" style="color:#b3261e">시리즈 전체 삭제</button></div>
-    <div class="serList">${list.map(x => `<button class="serRow" data-open="${esc(x.id)}">
+    <div class="row"><button class="sm" id="sRename">이름 바꾸기</button><button class="sm" id="sUngroup">묶음 해제</button><button class="sm" id="sDelAll" style="color:#b3261e">시리즈 전체 삭제</button>
+      ${st.on ? `<button class="sm" id="sSelCancel">취소</button><button class="sm primary" id="sSelDel" ${st.sel.size ? '' : 'disabled'}>선택 삭제 (${st.sel.size})</button>` : `<button class="sm" id="sSelMode">선택삭제</button>`}</div>
+    <div class="serList">${list.map(x => `<button class="serRow${st.on && st.sel.has(x.id) ? ' selOn' : ''}" data-open="${esc(x.id)}">
       <div class="thumbS"><div class="cvT" data-cov="${esc(x.cover||'')}"></div></div>
       <div class="grow"><b>${seriesVol(x) < 9999 ? seriesVol(x) + '권 · ' : ''}${esc(x.title||'')}</b><div class="mini">${esc(x.stage||'-')}${x.home ? HOME_ICON : ''}</div></div>
       ${markHtml(cat, x.id, idx, true)}
     </button>`).join('')}</div>`);
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
-  for (const row of $('mbox').querySelectorAll('[data-open]')) row.onclick = () => openItemDetail(cat, row.dataset.open);
+  for (const row of $('mbox').querySelectorAll('[data-open]')) row.onclick = () => {
+    if (!st.on) return openItemDetail(cat, row.dataset.open);
+    const id = row.dataset.open;
+    if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
+    openSeries(cat, name, st);
+  };
+  if ($('sSelMode')) $('sSelMode').onclick = () => openSeries(cat, name, { on: true, sel: new Set() });
+  if ($('sSelCancel')) $('sSelCancel').onclick = () => openSeries(cat, name);
+  if ($('sSelDel')) $('sSelDel').onclick = async () => {
+    const ids = [...st.sel];
+    if (!ids.length) return;
+    if (!confirm(`선택한 ${ids.length}권을 책나무에서 삭제할까요? (일일기록의 기록은 남아요)`)) return;
+    const ok = await removeItemsBulk(cat, ids);
+    closeModal(); renderItems(cat);
+    toast(`${ok}권을 삭제했어요`);
+  };
   $('sRename').onclick = async () => {
     const nn = (prompt('새 시리즈 이름', name) || '').trim();
     if (!nn || nn === name) return;
