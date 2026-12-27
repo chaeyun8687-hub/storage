@@ -1269,7 +1269,7 @@ function openMaterialPicker(ds, k){
       <div class="pick" id="mKwList"></div>
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
-    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}${cat === 'videos' && (x.alias || x.memo) ? `<span hidden> ${esc(x.alias||'')} ${esc(x.memo||'')}</span>` : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
     <div id="mExtra" class="xBox"></div>
     <div class="row"><button class="primary" id="mAddSel" disabled>선택한 0권 추가</button><span class="mini">여러 권을 누른 뒤 한 번에 추가해요</span></div>
     <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
@@ -1929,7 +1929,7 @@ function renderList(cat){
     : '';
   let body;
   if (q) {
-    const hit = list.filter(x => looseT([x.title, x.stage, x.series, x.memo, x.author].join(' ')).includes(looseT(q)));
+    const hit = list.filter(x => looseT([x.title, x.alias, x.stage, x.series, x.memo, x.author].join(' ')).includes(looseT(q)));
     // 검색 결과는 찾은 책 한 권씩 보여줘요 (시리즈 전체로 묶지 않아요)
     body = hit.length
       ? `<p class="mini">검색 결과 ${hit.length}개</p>${pagedHtml(cat, hit.map(item => ({ type: 'item', item })), idx)}`
@@ -2100,6 +2100,7 @@ function openItemForm(cat, it, pre, done){
     <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
     <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
     <label>제목<input id="fTitle" maxlength="200" value="${esc(x.title||'')}"></label>
+    ${cat === 'videos' ? `<label>한글 이름(검색용)<input id="fAlias" maxlength="60" placeholder="예: 리틀펫샵" value="${esc(x.alias||'')}"></label>` : ''}
     <label ${noIsbn ? 'hidden' : ''}>ISBN<input id="fIsbn" maxlength="20" inputmode="numeric" value="${esc(x.isbn||'')}"></label>
     ${it && (cat === 'kbook' || cat === 'ebook') ? `<label>분류<select id="fCat"><option value="kbook" ${cat === 'kbook' ? 'selected' : ''}>한글책</option><option value="ebook" ${cat === 'ebook' ? 'selected' : ''}>영어책</option></select></label>` : ''}
     ${isBook ? `<label>글쓴이<input id="fAuthor" maxlength="200" value="${esc(x.author||'')}"></label>
@@ -2142,7 +2143,7 @@ function openItemForm(cat, it, pre, done){
     try { if (coverFile) cover = await uploadPhoto(coverFile); } catch (err) { $('fMsg').textContent = '표지 사진을 올리지 못했어요.'; return; }
     const id = x.id || uid();
     if (!it) { const dup = findDup(cat, null, title, isBook ? $('fAuthor').value.trim() : ''); if (dup) { showDupPopup(cat, dup, '같은 제목·글쓴이의 책이 있어서 새로 추가하지 않았어요.'); return; } }
-    const item = { ...x, id, isbn: normIsbn($('fIsbn')?.value) || x.isbn || '', stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now(), home: !!$('fHome').checked };
+    const item = { ...x, id, isbn: normIsbn($('fIsbn')?.value) || x.isbn || '', alias: cat === 'videos' ? ($('fAlias')?.value.trim() || '') : (x.alias || ''), stage: $('fStage').value.trim(), title, memo: $('fMemo').value.trim().slice(0,1000), series: $('fSeries').value.trim(), cover, score: x.score || 0, created: x.created || Date.now(), home: !!$('fHome').checked };
     if (isBook) { item.author = $('fAuthor').value.trim(); item.pages = num($('fPages').value); }
     const newCat = $('fCat') ? $('fCat').value : cat;
     if (newCat !== cat) {
