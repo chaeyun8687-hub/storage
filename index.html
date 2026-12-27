@@ -3204,6 +3204,8 @@ async function importReadBooks(file, msg){
   // 책마다 읽은 날짜와 횟수를 모아요
   const logOf = new Map();
   for (const r of reads) {
+    // 11월 이후 기록은 일일기록에 직접 쓰고 있으므로 책 정보에는 저장하지 않아요 (중복 방지)
+    if (r.date >= '2026-11-01') continue;
     const k = looseT(r.title), arr = logOf.get(k) || [];
     let x = arr.find(y => y.date === r.date);
     if (!x) { x = { date: r.date, n: 0, rate: r.rate }; arr.push(x); }
