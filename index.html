@@ -126,6 +126,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bkS .cv{width:100%;aspect-ratio:2/3;background:var(--sub);display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden}
 .bkS .cv img{width:100%;height:100%;object-fit:cover}
 .bkS{position:relative}
+.selOn{box-shadow:0 0 0 3px var(--pink) inset}
+.selOn .cv,.selOn .coverWrap{opacity:.85}
 .bkThumb{width:28px;height:40px;object-fit:cover;border-radius:3px;margin-right:8px;vertical-align:middle;border:1px solid var(--line)}
 .bdS{padding:6px 8px 8px;display:grid;gap:3px}
 .bdS b{font-size:13px;line-height:1.3}
@@ -1846,12 +1848,48 @@ function renderShelf(){
   }
   hydrateCovers(box);
 }
+// 선택 삭제 상태 (카테고리별)
+const selMode = {}, selIds = { kbook: new Set(), ebook: new Set(), videos: new Set(), math: new Set() };
+// 카드 한 장이 가리키는 책 번호들 (시리즈 카드는 그 시리즈의 모든 책)
+const idsOfCard = (cat, el) => el.dataset.open !== undefined ? [el.dataset.open] : Object.values(items[cat] || {}).filter(x => seriesName(x) === el.dataset.series).map(x => x.id);
+function markSel(cat){
+  const out = $('lst-' + cat); if (!out) return;
+  for (const c of out.querySelectorAll('[data-open],[data-series]')) {
+    const ids = idsOfCard(cat, c);
+    c.classList.toggle('selOn', !!selMode[cat] && ids.length > 0 && ids.every(id => selIds[cat].has(id)));
+  }
+}
+function toggleSel(cat, card){
+  const ids = idsOfCard(cat, card), set = selIds[cat];
+  const allOn = ids.length > 0 && ids.every(id => set.has(id));
+  ids.forEach(id => allOn ? set.delete(id) : set.add(id));
+  renderList(cat);
+  const b = $('v-' + cat).querySelector('#selDelBtn');
+  if (b) { b.textContent = `선택 삭제 (${set.size})`; b.disabled = !set.size; }
+}
+async function deleteSelected(cat){
+  const ids = [...selIds[cat]];
+  if (!ids.length) return;
+  if (!confirm(`선택한 ${ids.length}권을 책나무에서 삭제할까요? (일일기록의 기록은 남아요)`)) return;
+  let ok = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { error } = await sb.from('items').delete().eq('category', cat).in('id', chunk);
+    if (error) { alert('지우지 못했어요: ' + error.message); break; }
+    chunk.forEach(id => delete items[cat][id]);
+    ok += chunk.length;
+  }
+  selMode[cat] = false; selIds[cat] = new Set();
+  renderItems(cat);
+  toast(`${ok}권을 삭제했어요`);
+}
 function renderItems(cat){
   const box = $('v-' + cat);
   box.innerHTML = `
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${cat !== 'videos' ? '<button class="primary bcBtn" data-iadd="1">바코드로 추가</button>' : ''}
       ${cat !== 'videos' ? '<button class="bcBtn" data-iadd="find">바코드로 찾기</button>' : ''}
+      ${selMode[cat] ? `<button class="sm" data-iadd="selcancel">취소</button><button class="sm primary" data-iadd="seldel" id="selDelBtn" ${selIds[cat].size ? '' : 'disabled'}>선택 삭제 (${selIds[cat].size})</button>` : `<button class="sm" data-iadd="selmode">선택삭제</button>`}
       <button data-iadd="manual">직접 추가</button></div>
     <input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}">
     <div id="lst-${cat}" style="margin-top:12px"></div>`;
@@ -1976,6 +2014,7 @@ function renderList(cat){
   }
   out.innerHTML = stageRow + body;
   hydrateCovers(out);
+  markSel(cat);
 }
 
 function openSeries(cat, name){
@@ -2074,6 +2113,10 @@ function openItemDetail(cat, id){
     if (e.target.dataset.q !== undefined) { listState[cat].q = e.target.value; listState[cat].page = 1; renderList(cat); }
   });
   sec.addEventListener('click', e => {
+    if (selMode[cat] && !e.target.closest('[data-pg],[data-iadd]')) {
+      const card = e.target.closest('[data-open],[data-series]');
+      if (card) return toggleSel(cat, card);
+    }
     const se = e.target.closest('[data-series]'); if (se) return openSeries(cat, se.dataset.series);
     const o = e.target.closest('[data-open]'); if (o) return openItemDetail(cat, o.dataset.open);
     const st = e.target.closest('[data-stage]'); if (st) { const s = st.dataset.stage; listState[cat].stage = listState[cat].stage === s ? null : s; listState[cat].page = 1; return renderList(cat); }
@@ -2083,6 +2126,9 @@ function openItemDetail(cat, id){
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.iadd === '1') return openBarcodeAdd(cat, () => { closeModal(); renderItems(cat); });
     if (b.dataset.iadd === 'find') return openBarcodeFind(cat);
+    if (b.dataset.iadd === 'selmode') { selMode[cat] = true; selIds[cat] = new Set(); return renderItems(cat); }
+    if (b.dataset.iadd === 'selcancel') { selMode[cat] = false; selIds[cat] = new Set(); return renderItems(cat); }
+    if (b.dataset.iadd === 'seldel') return deleteSelected(cat);
     if (b.dataset.iadd === 'search') return openBookSearch(cat);
     if (b.dataset.iadd === 'manual') return cat === 'videos' ? openItemForm(cat, null) : openBookSearch(cat);
   });
