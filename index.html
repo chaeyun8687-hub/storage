@@ -3171,17 +3171,29 @@ function parseReadBooks(buf){
   }
   return { out, skipped };
 }
+// 여러 책을 한 번에 저장해요 (200권씩 나눠 보내요).
+async function saveItemsBulk(cat, arr){
+  if (!arr.length) return true;
+  for (const it of arr) { items[cat] ||= {}; items[cat][it.id] = it; }
+  for (let i = 0; i < arr.length; i += 200) {
+    const rows = arr.slice(i, i + 200).map(({ id, ...data }) => ({ category: cat, id, data, updated_at: new Date().toISOString() }));
+    const { error } = await sb.from('items').upsert(rows);
+    if (error) { alert('책을 저장하지 못했어요: ' + error.message); return false; }
+  }
+  return true;
+}
 // 읽은 책을 책나무에 등록하고, 읽은날짜마다 영어책읽기 기록을 넣어요.
+// 순서: ① 책 등록 ② 일일기록 연동 ③ ISBN·표지 찾기 (③은 오래 걸려서 맨 뒤에 둬요).
 // 같은 책·같은 날짜는 다시 넣지 않아서, 중간에 멈춰도 다시 가져오면 이어서 채워져요.
 async function importReadBooks(file, msg){
   await loadXlsx();
   const { out: reads, skipped } = parseReadBooks(await file.arrayBuffer());
   if (!reads.length) { msg.textContent = '가져올 읽은 책이 없어요. 읽은날짜·책제목 칸을 확인해 주세요.'; return; }
-  // 1) 책 등록: 같은 책(제목·글쓴이 기준)은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
+  // ① 책 등록: 같은 책(제목·글쓴이 기준)은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
   const groups = new Map();
   for (const r of reads) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
-  let created = 0, existed = 0; const bookOf = new Map();
-  msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
+  let created = 0, existed = 0; const bookOf = new Map(), toCreate = [];
+  msg.textContent = `① 책 ${groups.size}권을 등록하는 중이에요…`;
   for (const [k, g] of groups) {
     let it = findDup('ebook', null, g.title, g.author);
     if (it) {
@@ -3196,33 +3208,18 @@ async function importReadBooks(file, msg){
       it = items.ebook[it.id];
     } else {
       it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.pages, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
-      if (!await saveItem('ebook', it)) return;
-      created++;
+      toCreate.push(it); created++;
     }
     bookOf.set(k, it);
   }
-  // 2) ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
-  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
-  let filled = 0, covers = 0, many = 0, none = 0, done = 0;
-  await runPool(todo, 4, async it => {
-    const r = await findEdition(it);
-    done++; msg.textContent = `ISBN·표지 찾는 중… ${done}/${todo.length}`;
-    if (!r.isbn) { if (r.many) many++; else none++; return; }
-    const b = await lookupBook(r.isbn).catch(() => ({}));
-    const cur = items.ebook[it.id] || it;
-    const next = { ...cur, isbn: r.isbn, cover: b.cover || cur.cover || '', pages: Number(cur.pages) || b.pages || 0, author: cur.author || b.author || '' };
-    if (b.cover) covers++;
-    filled++;
-    await saveItem('ebook', next);
-    bookOf.set(looseT(it.title), next);
-  });
-  // 3) 읽은날짜마다 영어책읽기 기록을 넣어요 (같은 책이 이미 그날 있으면 건너뛰어요)
+  if (!await saveItemsBulk('ebook', toCreate)) return;
+  // ② 일일기록 연동: 읽은날짜마다 영어책읽기 기록을 넣어요 (같은 책이 이미 그날 있으면 건너뛰어요)
   const byDate = {};
   for (const r of reads) (byDate[r.date] ||= []).push(r);
   let added = 0, dupDay = 0; const dates = Object.keys(byDate).sort();
   for (let i = 0; i < dates.length; i++) {
     const ds = dates[i];
-    msg.textContent = `일일기록 넣는 중… ${i + 1}/${dates.length}일`;
+    msg.textContent = `② 일일기록 넣는 중… ${i + 1}/${dates.length}일`;
     const old = rec(ds);
     const list = [...((old.mat || {}).e || [])];
     // 같은 날 같은 책은 한 줄로 묶고, 읽은 횟수(cnt)를 적어요
@@ -3247,7 +3244,24 @@ async function importReadBooks(file, msg){
     }
     if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), e: list } })) return;
   }
-  msg.textContent = `완료: 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '');
+  // ③ ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
+  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
+  let filled = 0, covers = 0, many = 0, none = 0, done = 0;
+  await runPool(todo, 4, async it => {
+    const r = await findEdition(it);
+    done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
+    if (!r.isbn) { if (r.many) many++; else none++; return; }
+    const b = await lookupBook(r.isbn).catch(() => ({}));
+    const cur = items.ebook[it.id] || it;
+    const next = { ...cur, isbn: r.isbn, cover: b.cover || cur.cover || '', pages: Number(cur.pages) || b.pages || 0, author: cur.author || b.author || '' };
+    if (b.cover) covers++;
+    filled++;
+    await saveItem('ebook', next);
+    bookOf.set(looseT(it.title), next);
+  });
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '');
+  msg.textContent = summary;
+  alert(summary);
 }
 function renderSettings(){
   $('v-settings').innerHTML = `
