@@ -883,9 +883,26 @@ const HOME_ICON = '<span class="homeI" title="우리집에 있어요" aria-label
 const sameT = v => String(v || '').replace(/\s+/g, '').toLowerCase();
 // 검색용: 공백·괄호·구두점을 무시해요. 예) "The Kiosk" → "(The) Kiosk" 와 맞아요
 const looseT = v => String(v || '').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+// 같은 책인지 가늠하는 규칙
+const lastName = a => { const t = String(a || '').trim(); if (!t) return ''; if (t.includes(',')) return t.split(',')[0]; const p = t.split(/\s+/); return p[p.length - 1]; };
+const sameAuthor = (a, b) => {
+  if (!a || !b) return true;   // 한쪽이 비어 있으면 따지지 않아요
+  const ta = looseT(a), tb = looseT(b);
+  if (ta === tb || ta.includes(tb) || tb.includes(ta)) return true;
+  const la = looseT(lastName(a)), lb = looseT(lastName(b));
+  return !!la && la === lb;   // "Lionni, Leo"와 "Leo Lionni"처럼 쓰는 순서가 다른 경우
+};
+const sameTitle = (a, b) => {
+  const ta = looseT(a), tb = looseT(b);
+  if (!ta || !tb) return false;
+  if (ta === tb) return true;
+  if (baseT(a) && baseT(a) === baseT(b)) return true;   // 관사(The, A)나 부제(:) 차이
+  const [sh, lo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  return sh.length >= 10 && lo.startsWith(sh);   // "A House for Zebra"와 "A House for Zebra and Other Stories"
+};
 function findDup(cat, isbn, title, author){
-  // ISBN이 같거나, 제목이 같으면(공백·기호 무시) 같은 책으로 봐요. 글쓴이는 한쪽이라도 비어 있으면 따지지 않아요.
-  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn) || (title && looseT(x.title) === looseT(title) && (!x.author || !author || looseT(x.author) === looseT(author))));
+  // ISBN이 같거나, 제목이 같고 글쓴이도 맞으면 같은 책으로 봐요.
+  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn) || (title && sameTitle(x.title, title) && sameAuthor(x.author, author)));
 }
 function showDupPopup(cat, dup, note){
   openModal(`
@@ -919,7 +936,7 @@ function entryHtml(k, en, ds){
     <div class="entTop">
       <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
-        <div class="entHead"><div class="entName">${stg ? `<span class="tag">${esc(stg)}</span>` : ''}${it?.home ? HOME_ICON : ''}<b>${esc(en.title||'')}</b></div><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
+        <div class="entHead"><div class="entName">${stg ? `<span class="tag">${esc(stg)}</span>` : ''}${it?.home ? HOME_ICON : ''}<b>${esc(en.title||'')}</b>${en.cnt > 1 ? ` <span class="mini">(${en.cnt}회)</span>` : ''}</div><button type="button" class="sm" data-entdel="${esc(en.id)}" data-k="${k}">빼기</button></div>
         ${withStatus || withPages || withRating ? `<div class="row entRow" style="margin-top:6px">
           ${isMath ? `<select data-ents aria-label="진행 상태">${MATH_ST.map(([v, t]) => `<option value="${v}" ${(en.s || 'start') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : withStatus ? `<select data-ents aria-label="읽기 상태"><option value="reading" ${en.s === 'done' ? '' : 'selected'}>읽는 중</option><option value="done" ${en.s === 'done' ? 'selected' : ''}>다 읽음</option></select>` : ''}
           ${withPages ? `<span class="pgWrap"${en.s === 'done' && !(Number(en.pf || (prev ? prev + 1 : 0)) > 1) ? ' hidden' : ''}><input type="number" min="0" data-entpf value="${en.pf || (prev ? prev + 1 : '')}" placeholder="시작" aria-label="시작 쪽" style="width:5.5em"><span class="mini">~</span><input type="number" min="0" data-entpg value="${en.pg || ''}" placeholder="끝" aria-label="끝 쪽" style="width:5.5em"><span class="mini">쪽 · 전체</span><input type="number" min="0" data-enttot value="${en.tot || ''}" placeholder="전체" aria-label="전체 쪽" style="width:5.5em"><span class="mini">쪽</span></span>` : ''}
@@ -1012,7 +1029,7 @@ function dayViewHtml(ds, d, onlyK = ''){
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
       // 읽는 중인 책은 쪽수를 '(읽는 중)' 바로 옆에 보여요
       const pgInline = pg ? ` ${pg}` : '';
-      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${reading}${pgInline}${rate}</div>${pg && !pgInline ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
+      return `<li class="dvRow"><div class="dvTxt"><div>${stg ? `<span class="tag">${esc(stg)}</span> ` : ''}<span class="dvTitle">${esc(en.title||'')}</span>${en.cnt > 1 ? ` <span class="mini">(${en.cnt}회)</span>` : ''}${reading}${pgInline}${rate}</div>${pg && !pgInline ? `<div>${pg}</div>` : ''}${en.memo ? `<div class="mini" style="white-space:pre-wrap;margin-top:4px;color:var(--ink)">${esc(en.memo)}</div>` : ''}</div></li>`;
     });
     const thumbsArr = list.map(en => {
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
@@ -2634,9 +2651,13 @@ function collectStats(){
       add(cat, 'pages', (it?.stage || en.stg || '').trim() || '-', ds.slice(0,7), pages);
     }
   }
-  for (const bk of finishedBooks()) {
-    if (bk.cat !== 'kbook' && bk.cat !== 'ebook') continue;
-    add(bk.cat, 'books', (bk.stage || '').trim() || '-', bk.date.slice(0,7), 1);
+  // 권수: 다 읽은 기록마다 한 번씩 세요. 같은 날 N회 읽은 기록은 N권으로 세요. 읽는 중인 기록은 빼요.
+  for (const ds of Object.keys(days)) for (const k of ['k','e','f','l']) for (const en of matList(ds, k)) {
+    if (!en.ref || en.s !== 'done') continue;
+    const cat = en.ref.split(':')[0];
+    if (cat !== 'kbook' && cat !== 'ebook') continue;
+    const it = (items[cat] || {})[en.ref.split(':')[1]];
+    add(cat, 'books', (it?.stage || '').trim() || '-', ds.slice(0,7), Number(en.cnt) || 1);
   }
   return out;
 }
@@ -2999,6 +3020,22 @@ $('v-settings').addEventListener('click', async e => {
     return;
   }
 
+  if (e.target.id === 'dupBtn') {
+    const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).map(x => ({ ...x, cat })));
+    const used = new Set(), groups = [];
+    for (let i = 0; i < list.length; i++) {
+      if (used.has(i)) continue;
+      const g = [list[i]];
+      for (let j = i + 1; j < list.length; j++) {
+        if (!used.has(j) && list[j].cat === list[i].cat && sameTitle(list[i].title, list[j].title) && sameAuthor(list[i].author, list[j].author)) { g.push(list[j]); used.add(j); }
+      }
+      if (g.length > 1) { used.add(i); groups.push(g); }
+    }
+    $('dupList').innerHTML = `<p class="mini" style="margin:0 0 6px">중복 의심 ${groups.length}묶음 (합치지는 않아요. 책을 눌러 확인하고 하나만 남겨 주세요.)</p>` + (groups.length
+      ? groups.map(g => `<div class="mini" style="margin:8px 0 2px">${esc(CATS[g[0].cat])}</div>` + g.map(x => `<button class="sm" data-nop="${esc(x.cat + ':' + x.id)}" style="margin:2px 4px 2px 0">${esc(x.stage || '-')} · ${esc(x.title || '')}${x.author ? ' · ' + esc(x.author) : ''}${x.isbn ? '' : ' (ISBN 없음)'}</button>`).join('<br>')).join('')
+      : '<p class="mini">중복 의심 도서가 없어요.</p>');
+    return;
+  }
   if (e.target.id === 'nopBtn') {
     const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !Number(x.pages)).map(x => ({ ...x, cat })))
       .sort((a, b) => a.cat.localeCompare(b.cat) || String(a.stage || '').localeCompare(String(b.stage || ''), 'ko') || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
@@ -3184,14 +3221,25 @@ async function importReadBooks(file, msg){
     msg.textContent = `일일기록 넣는 중… ${i + 1}/${dates.length}일`;
     const old = rec(ds);
     const list = [...((old.mat || {}).e || [])];
-    const have = new Set(list.map(x => x.ref));
-    let changed = false;
+    // 같은 날 같은 책은 한 줄로 묶고, 읽은 횟수(cnt)를 적어요
+    const per = new Map();
     for (const r of byDate[ds]) {
       const it = bookOf.get(looseT(r.title)); if (!it) continue;
       const ref = `ebook:${it.id}`;
-      if (have.has(ref)) { dupDay++; continue; }
-      have.add(ref); changed = true; added++;
-      list.push({ id: uid(), ref, title: it.title, s: 'done', pg: 0, tot: 0, sc: r.rate, memo: '', cov: '' });
+      const g = per.get(ref) || { it, n: 0, rate: r.rate };
+      g.n++; per.set(ref, g);
+    }
+    let changed = false;
+    for (const [ref, g] of per) {
+      const idx = list.findIndex(x => x.ref === ref);
+      if (idx >= 0) {
+        // 예전에 가져온 기록이 한 번뿐이었다면 횟수만 고쳐요
+        if ((Number(list[idx].cnt) || 1) < g.n) { list[idx] = { ...list[idx], cnt: g.n }; changed = true; added++; }
+        else dupDay++;
+        continue;
+      }
+      changed = true; added++;
+      list.push({ id: uid(), ref, title: g.it.title, s: 'done', pg: 0, tot: 0, sc: g.rate, memo: '', cov: '', ...(g.n > 1 ? { cnt: g.n } : {}) });
     }
     if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), e: list } })) return;
   }
@@ -3203,6 +3251,10 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
       <div id="nopList" style="margin-top:10px"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">중복 의심 도서 찾기</h2>
+      <p class="mini" style="margin:0 0 10px">한글책·영어책 목록에서 제목과 글쓴이가 같아 보이는 책을 모아 보여줘요. 자동으로 합치지는 않으니, 눌러서 확인하고 필요 없는 책을 빼 주세요.</p>
+      <button class="sm" id="dupBtn">중복 의심 찾기</button>
+      <div id="dupList" style="margin-top:10px"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">ISBN 빈 책을 온라인에서 채우기</h2>
       <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목이 똑같고 글쓴이도 맞는 책이 하나의 ISBN으로만 나올 때만 채우고, 판본이 여러 개거나 못 찾은 책은 그대로 둬요. 채우기 전에 몇 권인지 먼저 알려 드려요.</p>
       <button class="sm" id="isbnFillBtn">빈 ISBN 채우기</button>
