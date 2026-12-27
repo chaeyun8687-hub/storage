@@ -418,10 +418,23 @@ async function show(){
 }
 
 /* ---------- 데이터 불러오기·저장 ---------- */
+// 데이터베이스는 한 번에 1000줄까지만 보내요. 그래서 1000줄씩 나눠서 전부 가져와요.
+async function fetchAllRows(table, orders){
+  const out = [], PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    let q = sb.from(table).select('*');
+    for (const col of orders) q = q.order(col);
+    const { data, error } = await q.range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    out.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return { data: out, error: null };
+}
 async function loadAll(){
   const [d, i, p] = await Promise.all([
-    sb.from('days').select('*'),
-    sb.from('items').select('*'),
+    fetchAllRows('days', ['date']),
+    fetchAllRows('items', ['category', 'id']),
     sb.from('settings').select('*').eq('key','plan').maybeSingle(),
   ]);
   if (d.error || i.error) { alert('기록을 불러오지 못했어요: ' + (d.error?.message || i.error?.message)); return; }
