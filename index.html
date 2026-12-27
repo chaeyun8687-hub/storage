@@ -897,10 +897,8 @@ const noArticleT = v => looseT(String(v || '').replace(/^\s*(the|a|an)\s+/i, '')
 const sameTitle = (a, b) => {
   const ta = noArticleT(a), tb = noArticleT(b);
   if (!ta || !tb) return false;
-  if (ta === tb) return true;
-  // "A House for Zebra"와 "A House for Zebra and Other Stories"처럼 뒤에 "and/or"로 이어지는 경우만 같은 책으로 봐요
-  const [sh, lo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  return sh.length >= 6 && lo.startsWith(sh) && /^(and|or)/.test(lo.slice(sh.length));
+  // 제목이 완전히 같을 때만 같은 책으로 봐요. ("Nate the Great"와 "Nate the Great and the Halloween hunt"처럼 시리즈의 다른 권은 다른 책이에요)
+  return ta === tb;
 };
 function findDup(cat, isbn, title, author){
   // ISBN이 같거나, 제목이 같고 글쓴이도 맞으면 같은 책으로 봐요.
