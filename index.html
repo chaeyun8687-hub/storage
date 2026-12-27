@@ -892,13 +892,15 @@ const sameAuthor = (a, b) => {
   const la = looseT(lastName(a)), lb = looseT(lastName(b));
   return !!la && la === lb;   // "Lionni, Leo"와 "Leo Lionni"처럼 쓰는 순서가 다른 경우
 };
+// 관사(The, A, An)만 뺀 제목으로 비교해요. 부제(:)가 다르면 다른 책이에요 (ORT 시리즈 "Flood!"와 "Save Floppy!").
+const noArticleT = v => looseT(String(v || '').replace(/^\s*(the|a|an)\s+/i, ''));
 const sameTitle = (a, b) => {
-  const ta = looseT(a), tb = looseT(b);
+  const ta = noArticleT(a), tb = noArticleT(b);
   if (!ta || !tb) return false;
   if (ta === tb) return true;
-  if (baseT(a) && baseT(a) === baseT(b)) return true;   // 관사(The, A)나 부제(:) 차이
+  // "A House for Zebra"와 "A House for Zebra and Other Stories"처럼 뒤에 "and/or"로 이어지는 경우만 같은 책으로 봐요
   const [sh, lo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  return sh.length >= 10 && lo.startsWith(sh);   // "A House for Zebra"와 "A House for Zebra and Other Stories"
+  return sh.length >= 6 && lo.startsWith(sh) && /^(and|or)/.test(lo.slice(sh.length));
 };
 function findDup(cat, isbn, title, author){
   // ISBN이 같거나, 제목이 같고 글쓴이도 맞으면 같은 책으로 봐요.
@@ -3234,8 +3236,9 @@ async function importReadBooks(file, msg){
     for (const [ref, g] of per) {
       const idx = list.findIndex(x => x.ref === ref);
       if (idx >= 0) {
-        // 예전에 가져온 기록이 한 번뿐이었다면 횟수만 고쳐요
-        if ((Number(list[idx].cnt) || 1) < g.n) { list[idx] = { ...list[idx], cnt: g.n }; changed = true; added++; }
+        // 이미 있는 기록은 파일의 횟수에 맞춰요 (예전에 잘못 합쳐진 횟수도 여기서 고쳐져요)
+        const cur = Number(list[idx].cnt) || 1;
+        if (cur !== g.n) { const { cnt, ...rest } = list[idx]; list[idx] = g.n > 1 ? { ...rest, cnt: g.n } : rest; changed = true; added++; }
         else dupDay++;
         continue;
       }
