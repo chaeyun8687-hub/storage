@@ -3218,12 +3218,12 @@ async function importReadBooks(file, msg){
   // ② 일일기록 연동: 읽은날짜마다 영어책읽기 기록을 넣어요 (같은 책이 이미 그날 있으면 건너뛰어요)
   const byDate = {};
   for (const r of reads) (byDate[r.date] ||= []).push(r);
-  let added = 0, dupDay = 0; const dates = Object.keys(byDate).sort();
+  let added = 0, dupDay = 0, dropped = []; const dates = Object.keys(byDate).sort();
   for (let i = 0; i < dates.length; i++) {
     const ds = dates[i];
     msg.textContent = `② 일일기록 넣는 중… ${i + 1}/${dates.length}일`;
     const old = rec(ds);
-    const list = [...((old.mat || {}).e || [])];
+    let list = [...((old.mat || {}).e || [])];
     // 같은 날 같은 책은 한 줄로 묶고, 읽은 횟수(cnt)를 적어요
     const per = new Map();
     for (const r of byDate[ds]) {
@@ -3233,6 +3233,8 @@ async function importReadBooks(file, msg){
       g.n++; per.set(ref, g);
     }
     let changed = false;
+    // 엑셀 목록은 3월부터의 전체 기록이라, 이 날짜에 엑셀에 없는 영어책 기록은 잘못 연결된 것으로 보고 뺐어요
+    list = list.filter(x => { if (x.ref && x.ref.startsWith('ebook:') && !per.has(x.ref)) { dropped.push(`${ds} ${x.title}`); changed = true; return false; } return true; });
     for (const [ref, g] of per) {
       const idx = list.findIndex(x => x.ref === ref);
       if (idx >= 0) {
@@ -3262,7 +3264,7 @@ async function importReadBooks(file, msg){
     await saveItem('ebook', next);
     bookOf.set(looseT(it.title), next);
   });
-  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '');
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 일일기록 추가 ${added}건, 이미 있어 건너뜀 ${dupDay}건 · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜·제목이 없어 건너뜀 ${skipped}줄` : '') + (dropped.length ? ` · 잘못 연결된 기록 ${dropped.length}건 정리 (예: ${dropped.slice(0, 3).join(', ')})` : '');
   msg.textContent = summary;
   alert(summary);
 }
