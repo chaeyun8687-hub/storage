@@ -1859,9 +1859,9 @@ function pagedHtml(cat, units, idx){
 }
 const seriesName = it => (it.series || '').replace(/[()]/g,'').replace(/#\s*\d+.*$/,'').trim();
 // 권 번호: 시리즈 표시의 #번호 → 시리즈·제목 끝의 숫자 순서로 찾아요
+// 권 번호는 '#N' 표시가 있을 때만 인정해요 (예: "#6"). 단계 숫자(Stage 6)는 권 번호가 아니에요.
 const seriesVol = it => {
-  const s = it.series || '', t = it.title || '';
-  const m = s.match(/#\s*(\d+)/) || s.match(/[(\[（]\s*(\d+)\s*[)\]）]/) || s.match(/(\d+)\s*권?\s*[)\]）]?\s*$/) || t.match(/(\d+)\s*권?\s*$/) || t.match(/[(\[（]\s*(\d+)\s*[)\]）]/);
+  const m = (it.series || '').match(/#\s*(\d+)/) || (it.title || '').match(/#\s*(\d+)/);
   return m ? Number(m[1]) : 9999;
 };
 const stageCmp = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
@@ -2099,17 +2099,24 @@ function openBookSearch(cat){
     <div class="pick" id="bsList"></div>`);
   $('mClose').onclick = closeModal;
   $('bsManual').onclick = () => openItemForm(cat, null);
-  let results = [];
+  let results = [], timer = 0, seq = 0;
   const run = async () => {
-    const q = $('bsKw').value.trim(); if (!q) return;
+    const q = $('bsKw').value.trim();
+    clearTimeout(timer);
+    if (!q) { seq++; results = []; $('bsMsg').textContent = ''; $('bsList').innerHTML = ''; return; }
+    const my = ++seq;
     $('bsMsg').textContent = '검색하는 중이에요…'; $('bsList').innerHTML = '';
     try {
-      results = await searchNl(q);
+      const found = await searchNl(q);
+      if (my !== seq) return;   // 그사이 더 입력했으면 이전 결과는 버려요
+      results = found;
       $('bsMsg').textContent = results.length ? `${results.length}개를 찾았어요. 고르면 입력 창에 채워져요.` : '검색 결과가 없어요.';
       $('bsList').innerHTML = results.map((r, i) => `<button data-i="${i}">${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}</span></button>`).join('');
     } catch (err) { $('bsMsg').textContent = '검색하지 못했어요: ' + err.message; }
   };
   $('bsOk').onclick = run;
+  // 글자를 쓰면 멈춘 뒤 0.5초 후에 자동으로 검색해요
+  $('bsKw').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 500); });
   $('bsKw').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
   $('bsKw').focus();
   $('bsList').onclick = async e => {
