@@ -307,6 +307,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 @media (max-width:640px){.bcBtn{display:inline-block}}
 /* 주간 결과분석: 주간 합계·일평균·계획·달성률 칸을 합계 행과 같은 배경색으로 */
 .anaT.wk tr:not(.sub):not(.tot) td:nth-child(n+9){background:var(--sub)}
+.dvDate{font-weight:700;background:var(--sub);padding:8px 12px;border-radius:10px;margin:12px 0 6px}
 </style>
 </head>
 <body>
@@ -995,8 +996,8 @@ const pagesRead = (en, ds) => { const to = Number(en.pg) || 0; return to ? Math.
 // 학년 표시: 2026 → 초5, 2028 → 중1
 const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
-function dayViewHtml(ds, d){
-  const parts = DAY_S.map(([k,n]) => {
+function dayViewHtml(ds, d, onlyK = ''){
+  const parts = DAY_S.filter(([k]) => !onlyK || k === onlyK).map(([k,n]) => {
     const mins = val(ds,k), list = matList(ds,k), pics = (d.p||{})[k] || [];
     if (!mins && !list.length && !pics.length) return '';
     const rowsArr = list.map(en => {
@@ -1031,34 +1032,34 @@ function dayViewHtml(ds, d){
   // 오늘 메모 카드에는 메모 글과, 오늘 메모·기타 칸 등 과목 밖에서 붙인 사진을 함께 보여요
   const knownKeys = new Set([...DAY_S.map(x => x[0]), 'memo']);
   const memoPics = [...((d.p||{}).memo || []), ...Object.keys(d.p||{}).filter(x => !knownKeys.has(x)).flatMap(x => d.p[x] || [])];
-  const memoHtml = memo || memoPics.length ? `<article class="card dvCard"><div class="dvHead"><b>오늘 메모</b></div>${memo ? `<p class="dvMemo" style="white-space:pre-wrap">${esc(memo)}</p>` : ''}${memoPics.length ? `<div class="dvPics">${memoPics.map(p => `<img class="dvPic" data-src="${esc(p)}" alt="">`).join('')}</div>` : ''}</article>` : '';
-  return (parts || '<p class="mini">이 날 입력된 기록이 없어요.</p>') + memoHtml;
+  const memoHtml = (!onlyK || onlyK === 'memo') && (memo || memoPics.length) ? `<article class="card dvCard"><div class="dvHead"><b>오늘 메모</b></div>${memo ? `<p class="dvMemo" style="white-space:pre-wrap">${esc(memo)}</p>` : ''}${memoPics.length ? `<div class="dvPics">${memoPics.map(p => `<img class="dvPic" data-src="${esc(p)}" alt="">`).join('')}</div>` : ''}</article>` : '';
+  return (parts || (onlyK ? '' : '<p class="mini">이 날 입력된 기록이 없어요.</p>')) + memoHtml;
 }
 
 // 일일기록 보기: 영역(과목)별로 한 달치 기록을 봐요
 let mSubj = 'l', mMonth = null;
 const MS_KEYS = [...DAY_S, ['memo', '오늘메모']];
-function monthSubjHtml(){
+// 일일기록 보기 안의 탭: 일별 보기(기존 화면) / 영역별 보기(영역 하나를 한 달치로)
+let dayTab = 'day';
+const ACT = 'background:var(--ink);color:#fff;border-color:var(--ink)';
+const dayTabs = () => `<div class="row" style="margin-bottom:10px;gap:6px"><button class="sm" data-dtab="day" style="${dayTab === 'day' ? ACT : ''}">일별 보기</button><button class="sm" data-dtab="subj" style="${dayTab === 'subj' ? ACT : ''}">영역별 보기</button></div>`;
+function subjViewHtml(){
   const y = mMonth.getFullYear(), mo = mMonth.getMonth();
   const dates = [...Array(new Date(y, mo + 1, 0).getDate())].map((_, i) => iso(new Date(y, mo, i + 1)));
-  const isMemo = mSubj === 'memo';
-  const data = dates.map(x => {
-    const dd = days[x] || {}, nn = dd.n || {};
-    if (isMemo) return { x, text: (nn.memo || '').trim() };
-    return { x, mins: val(x, mSubj), titles: matList(x, mSubj).map(e => e.title).filter(Boolean), note: (nn[mSubj] || '').trim() };
-  }).filter(r => isMemo ? r.text : (r.mins || r.titles.length || r.note));
-  const total = isMemo ? 0 : data.reduce((a, r) => a + r.mins, 0);
-  const summary = isMemo ? `메모가 있는 날 ${data.length}일` : `합계 ${fmtHM(total)} · 기록한 날 ${data.length}일`;
-  const body = data.map(r => isMemo
-    ? `<tr><td>${r.x.slice(5).replace('-', '/')}</td><td style="text-align:left;white-space:pre-line">${esc(r.text)}</td></tr>`
-    : `<tr><td>${r.x.slice(5).replace('-', '/')}</td><td>${fmtHM(r.mins)}</td><td style="text-align:left;white-space:normal">${esc(r.titles.join(' · '))}${r.note ? `<div class="mini">${esc(r.note)}</div>` : ''}</td></tr>`).join('');
+  const isMemo = mSubj === 'memo', name = (MS_KEYS.find(([k]) => k === mSubj) || [0, ''])[1];
+  const blocks = dates.map(x => {
+    const html = dayViewHtml(x, days[x] || {}, mSubj);
+    return html ? `<div class="dvDate">${Number(x.slice(5,7))}월 ${Number(x.slice(8))}일 (${DOW[parse(x).getDay()]})</div>${html}` : '';
+  }).join('');
+  const tot = isMemo ? 0 : dates.reduce((a, x) => a + val(x, mSubj), 0);
+  const cnt = isMemo ? 0 : dates.reduce((a, x) => a + matList(x, mSubj).length, 0);
+  const summary = isMemo ? '' : `합계 ${hmKo(tot)} · 총 ${cnt}${mSubj === 'l' ? '편' : '권'}`;
   return `<div class="card pgSec">
-    <h3 class="sub" style="margin:0 0 8px">영역별 한 달 보기</h3>
-    <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${MS_KEYS.map(([k, n]) => `<button class="sm" data-msub="${k}" style="${k === mSubj ? 'background:var(--ink);color:#fff;border-color:var(--ink)' : ''}">${n}</button>`).join('')}</div>
-    <div class="dayNav"><button class="sm" data-mm="-1">◀</button><h2>${y}년 ${mo + 1}월</h2><button class="sm" data-mm="1">▶</button></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${MS_KEYS.map(([k, n]) => `<button class="sm" data-msub="${k}" style="${k === mSubj ? ACT : ''}">${n}</button>`).join('')}</div>
+    <div class="dayNav"><button class="sm" data-mm="-1">◀</button><h2>${y}년 ${mo + 1}월 · ${esc(name)}</h2><button class="sm" data-mm="1">▶</button></div>
     <p class="mini">${summary}</p>
-    <div class="tbl"><table class="pgT"><thead><tr><th>날짜</th>${isMemo ? '<th>메모</th>' : '<th>시간</th><th>자료 · 메모</th>'}</tr></thead><tbody>${body || `<tr><td colspan="${isMemo ? 2 : 3}">기록이 없어요</td></tr>`}</tbody></table></div>
-  </div>`;
+  </div>
+  ${blocks || '<p class="mini">이 달에 기록이 없어요.</p>'}`;
 }
 function renderDay(){
   const t = cur, ds = iso(t), d = rec(ds);
@@ -1075,14 +1076,13 @@ function renderDay(){
         <p class="mini" style="margin-top:10px">오늘 합계 <b style="color:var(--ink)">${fmtHM(total)}</b> · 계획 ${fmtHM(tp)} · 달성률 ${pct(total,tp)}%</p>
       </div>
     </div>
-    ${dayView ? dayViewHtml(ds, d) : `${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
+    ${dayView ? dayTabs() + (dayTab === 'subj' ? subjViewHtml() : dayViewHtml(ds, d)) : `${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
     <article class="card">
       <h3 class="sub" style="margin-top:0">오늘 메모</h3>
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
       ${photoBlock(ds, 'z')}
     </article>
     <div class="row saveRow"><button class="primary" id="dSave">입력</button></div>`}
-    ${dayView ? monthSubjHtml() : ''}
     ${analysisHtml(ds)}`;
   dirty = false;
   hydratePhotos();
@@ -1427,6 +1427,7 @@ $('v-day').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const ds = iso(cur);
   if (b.id === 'dSave') return saveForm();
+  if (b.dataset.dtab) { dayTab = b.dataset.dtab; return renderDay(); }
   if (b.dataset.msub) { mSubj = b.dataset.msub; return renderDay(); }
   if (b.dataset.mm) { mMonth = new Date(mMonth.getFullYear(), mMonth.getMonth() + Number(b.dataset.mm), 1); return renderDay(); }
   if (b.id === 'dayViewBtn') { await navAway(); dayView = !dayView; return renderDay(); }
