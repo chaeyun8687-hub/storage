@@ -288,6 +288,20 @@ tr.tot td{background:var(--sub);font-weight:700}
   .anaT .barCell b{font-size:10px;margin-left:3px}
   .tbl{overflow-x:hidden}
 }
+/* 모바일 보정: 책나무 분류 버튼 한 줄, 오늘 결과분석 칸 비율, 주간·월별 표를 한 화면에 */
+@media (max-width:640px){
+  .subnav button{flex:none;white-space:nowrap;font-size:12px;padding:0 9px}
+  .anaT:not(.wk) th:nth-child(1),.anaT:not(.wk) td:nth-child(1){width:24%}
+  .anaT:not(.wk) th:nth-child(2),.anaT:not(.wk) td:nth-child(2){width:16%}
+  .anaT:not(.wk) th:nth-child(3),.anaT:not(.wk) td:nth-child(3){width:20%}
+  .anaT:not(.wk) th:nth-child(4),.anaT:not(.wk) td:nth-child(4){width:40%}
+  .anaT.wk td{font-size:7px;letter-spacing:-.4px}
+  #v-week table,#v-month table{table-layout:fixed;width:100%}
+  #v-week th,#v-week td,#v-month th,#v-month td{font-size:8px;padding:3px 1px;white-space:nowrap;overflow:hidden}
+  #v-week thead th:first-child{white-space:normal;font-size:8px}
+  #v-week th:first-child,#v-week td:first-child{width:50px}
+  #v-month th:first-child,#v-month td:first-child{width:52px}
+}
 </style>
 </head>
 <body>
@@ -1083,8 +1097,8 @@ function flashSaved(){
   const btn = $('dSave'); if (!btn) return;
   const tag = document.createElement('span');
   tag.className = 'mini'; tag.textContent = '저장했어요 ✓';
-  tag.style.cssText = 'margin-left:10px;color:#2e7d4f;font-weight:600';
-  btn.after(tag);
+  tag.style.cssText = 'margin-right:10px;color:#2e7d4f;font-weight:600';
+  btn.before(tag);
   setTimeout(() => tag.remove(), 2000);
 }
 async function navAway(){
@@ -2614,12 +2628,9 @@ function statCards(){
   const monthCard = (cat, label, color) => {
     const m = ST_UI[cat], base = cat === 'kbook' ? KBASE : EBASE;
     const mine = Object.keys(st[cat][m]).map(x => x);
-    const ymsCat = Object.values(st[cat][m]).flatMap(r => Object.keys(r)).concat([nowYm]).sort();
-    const first = ymsCat[0], last = ymsCat[ymsCat.length - 1];
-    const months = [];
-    let [y, mo] = first.split('-').map(Number); const [ly, lm] = last.split('-').map(Number);
-    while (y < ly || (y === ly && mo <= lm)) { months.push(`${y}-${String(mo).padStart(2,'0')}`); if (++mo > 12) { mo = 1; y++; } }
-    const groups = []; for (const ym of months) { const yy = ym.slice(0,4); if (!groups.length || groups[groups.length-1][0] !== yy) groups.push([yy, 0]); groups[groups.length-1][1]++; }
+    // 읽은 책 분석에서 고른 연도(bsYr)의 1~12월을 보여줘요
+    const months = Array.from({ length: 12 }, (_, i) => `${bsYr}-${String(i + 1).padStart(2, '0')}`);
+    const groups = [[String(bsYr), 12]];
     const rowsKeys = [...base, ...mine.filter(x => !base.includes(x)).sort()];
     return `<div class="card pgSec"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0;font-size:16px">${label} 월별 기록 (${m === 'pages' ? '쪽수' : '권수'})</h3>${metricBtns(cat)}</div>
       <div class="tbl"><table class="pgT"><thead>
