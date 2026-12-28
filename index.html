@@ -2705,9 +2705,11 @@ function openMomBookForm(id, pre){
     <label>제목<input id="mbTitle" maxlength="200" value="${esc(x.title || '')}"></label>
     <label>글쓴이<input id="mbAuthor" maxlength="200" value="${esc(x.author || '')}"></label>
     <label>전체 쪽수<input id="mbPages" type="number" min="0" inputmode="numeric" value="${esc(x.pages ?? '')}"></label>
+    <div ${pre ? 'hidden' : ''}>
     <div class="sub" style="margin:0">표지 사진 (선택)</div>
     <div class="pasteZone" id="mbCoverPaste" contenteditable="true" data-ph="표지를 복사한 뒤 여기를 누르고 붙여넣기(Ctrl+V)하세요"></div>
     <input type="file" accept="image/*" id="mbCoverFile">
+    </div>
     <label>메모<textarea id="mbMemo" maxlength="1000">${esc(x.memo || '')}</textarea></label>
     ${momReviewFields(x)}
     <div class="row"><button class="primary" id="mbSave">저장</button></div>`);
@@ -2763,7 +2765,7 @@ function momReviewFields(b){
   return `
     <div class="row"><label class="grow">시작일<input type="date" id="mrvStart" value="${esc(b.start || '')}"></label><label class="grow">종료일<input type="date" id="mrvEnd" value="${esc(b.end || '')}"></label></div>
     <label>평점<select id="mrvRate">${RATE_OPTS}</select></label>
-    <label>리뷰<textarea id="mrvReview" maxlength="2000">${esc(b.review || '')}</textarea></label>`;
+    <label>리뷰<textarea id="mrvReview" maxlength="2000" style="min-height:140px">${esc(b.review || '')}</textarea></label>`;
 }
 const readMomReviewFields = () => ({
   start: $('mrvStart').value, end: $('mrvEnd').value,
