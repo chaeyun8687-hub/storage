@@ -168,13 +168,13 @@ tr.tot td{background:var(--sub);font-weight:700}
 @media (max-width:900px){.momGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:520px){.momGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}}
 .momYear{margin:20px 0 8px;font-size:16px}
-.momTile{min-width:0;display:flex;flex-direction:column;gap:2px;cursor:pointer}
+.momTile{min-width:0;display:flex;flex-direction:column;gap:2px;cursor:pointer;container-type:inline-size}
 .momCovBtn{width:100%;display:block}
 .momCovT{width:100%;height:auto;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:#fff8d9;color:#b08a00;display:block}
 div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12px}
-.momTT{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
-.momTA{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.momTS{font-size:11px}
+.momTT{display:block;font-size:13px;line-height:1.4;height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+.momTA{display:block;font-size:11px;line-height:1.4;height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.momTS{display:block;height:1.1em;line-height:1.1;font-size:14px;font-size:19cqw;white-space:nowrap;overflow:hidden;letter-spacing:-.02em}
 .momCovL{width:110px;height:150px;object-fit:cover;border-radius:6px;flex:none;background:#fff8d9;display:flex;align-items:center;justify-content:center;color:#b08a00}
 .momInfo{display:grid;gap:2px;min-width:0}
 .momDetail{display:flex;gap:12px;margin-top:8px}
