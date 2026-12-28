@@ -2123,7 +2123,12 @@ function openSeries(cat, name, ss){
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
   for (const row of $('mbox').querySelectorAll('[data-open]')) row.onclick = () => {
-    if (!st.on) return openItemDetail(cat, row.dataset.open, () => openSeries(cat, name));
+    if (!st.on) {
+      // 수정 후(또는 돌아가기)에는 시리즈 도서목록으로 돌아가요. 시리즈 이름을 바꿨으면 바뀐 시리즈로 가요.
+      const openId = row.dataset.open;
+      const backToSeries = nid => { const n = seriesName(items[cat]?.[nid || openId] || {}); openSeries(cat, n || name); };
+      return openItemDetail(cat, openId, backToSeries);
+    }
     const id = row.dataset.open;
     if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id);
     openSeries(cat, name, st);
@@ -2208,7 +2213,8 @@ function openItemDetail(cat, id, back){
   hydrateCovers($('mbox'));
   $('mClose').onclick = closeModal;
   if (back) $('mBack').onclick = back;
-  $('dEdit').onclick = () => openItemForm(cat, it);
+  // 시리즈에서 들어온 경우(back 있음) 저장 후 시리즈 목록으로 돌아가요
+  $('dEdit').onclick = () => openItemForm(cat, it, null, back ? nid => back(nid) : null);
   $('dDel').onclick = async () => {
     if (!confirm('이 항목을 삭제할까요? (일일기록의 기록은 남아요)')) return;
     if (await removeItem(cat, id)) { closeModal(); renderItems(cat); }
