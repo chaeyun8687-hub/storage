@@ -177,7 +177,7 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 .momStars{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
 .momStars svg{width:16px;height:16px;display:block;flex:none}
 .momTS{display:flex;width:100%;margin-top:2px}
-.momReading{font-size:12px;color:#b08a00;font-weight:700}
+.momReading{font-size:12px;color:var(--pink);font-weight:700}
 .momTS .momStars{width:100%;gap:0}
 .momTS svg{width:auto;height:auto;flex:1 1 0;min-width:0;aspect-ratio:1}
 .momCovL{width:110px;height:150px;object-fit:cover;border-radius:6px;flex:none;background:#fff8d9;display:flex;align-items:center;justify-content:center;color:#b08a00}
@@ -305,7 +305,7 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
   .anaT.wk th,.anaT.wk td{font-size:8px;padding:3px 0;white-space:nowrap;letter-spacing:-.3px;overflow:hidden}
   .anaT.wk th:first-child,.anaT.wk td:first-child{width:50px}
   .anaT .barCell{min-width:0}
-  .anaT .bar{width:calc(100% - 38px)}
+  .anaT .bar{width:calc(100% - 52px)}
   .anaT .barCell b{font-size:10px;right:4px}
   .tbl{overflow-x:hidden}
 }
@@ -314,14 +314,21 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
   .subnav button{flex:none;white-space:nowrap;font-size:12px;padding:0 9px}
   .anaT:not(.wk) th:nth-child(1),.anaT:not(.wk) td:nth-child(1){width:24%}
   .anaT:not(.wk) th:nth-child(2),.anaT:not(.wk) td:nth-child(2){width:16%}
-  .anaT:not(.wk) th:nth-child(3),.anaT:not(.wk) td:nth-child(3){width:20%}
-  .anaT:not(.wk) th:nth-child(4),.anaT:not(.wk) td:nth-child(4){width:40%}
+  .anaT:not(.wk) th:nth-child(3),.anaT:not(.wk) td:nth-child(3){width:16%}
+  .anaT:not(.wk) th:nth-child(4),.anaT:not(.wk) td:nth-child(4){width:44%}
   .anaT.wk td{font-size:7px;letter-spacing:-.4px}
   #v-week table,#v-month table{table-layout:fixed;width:100%}
   #v-week th,#v-week td,#v-month th,#v-month td{font-size:8px;padding:3px 1px;white-space:nowrap;overflow:hidden}
   #v-week thead th:first-child{white-space:normal;font-size:8px}
   #v-week th:first-child,#v-week td:first-child{width:50px}
   #v-month th:first-child,#v-month td:first-child{width:52px}
+}
+/* PC 주간 결과분석: 요일 7칸은 같은 폭, 주간 합계~달성률 4칸은 같은 폭 */
+@media (min-width:641px){
+  .anaT.wk{table-layout:fixed;width:100%}
+  .anaT.wk th:first-child,.anaT.wk td:first-child{width:12%}
+  .anaT.wk th:nth-child(-n+8):not(:first-child),.anaT.wk td:nth-child(-n+8):not(:first-child){width:8.5%}
+  .anaT.wk th:nth-child(n+9),.anaT.wk td:nth-child(n+9){width:7.125%}
 }
 /* 바코드 버튼: PC에서는 숨기고 모바일에서만 보여요 */
 .bcBtn{display:none}
