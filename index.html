@@ -174,7 +174,11 @@ tr.tot td{background:var(--sub);font-weight:700}
 div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12px}
 .momTT{display:block;font-size:13px;line-height:1.4;height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 .momTA{display:block;font-size:11px;line-height:1.4;height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.momTS{display:block;height:1.1em;line-height:1.1;font-size:14px;font-size:19cqw;white-space:nowrap;overflow:hidden;letter-spacing:-.02em}
+.momStars{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.momStars svg{width:16px;height:16px;display:block;flex:none}
+.momTS{display:flex;width:100%;margin-top:2px}
+.momTS .momStars{width:100%;gap:0}
+.momTS svg{width:auto;height:auto;flex:1 1 0;min-width:0;aspect-ratio:1}
 .momCovL{width:110px;height:150px;object-fit:cover;border-radius:6px;flex:none;background:#fff8d9;display:flex;align-items:center;justify-content:center;color:#b08a00}
 .momInfo{display:grid;gap:2px;min-width:0}
 .momDetail{display:flex;gap:12px;margin-top:8px}
@@ -2597,6 +2601,12 @@ async function renderMomBooks(){
   $('mbQ').oninput = drawMomBooks;
   drawMomBooks();
 }
+// 둥근 귀여운 별 (SVG). 채운 별은 노랑, 빈 별은 연한 베이지
+const MOM_STAR = 'M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.3L12 17.2 6.3 20.2l1.2-6.3-4.7-4.4 6.4-.8z';
+const momStarsHtml = n => `<span class="momStars" role="img" aria-label="평점 ${n}점">${[1, 2, 3, 4, 5].map(i => {
+  const c = i <= n ? '#fcd940' : '#efe7c2';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOM_STAR}" fill="${c}" stroke="${c}" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
+}).join('')}</span>`;
 function drawMomBooks(){
   const q = squash($('mbQ').value);
   const list = momBooks.books
@@ -2617,7 +2627,7 @@ function drawMomBooks(){
         <button type="button" class="momCovBtn" data-mbcov="${esc(b.id)}" aria-label="독서기간·리뷰 입력">${coverTag(b.cover, 'momCovT')}</button>
         <b class="momTT">${esc(b.title || '(제목 없음)')}</b>
         <span class="mini momTA">${esc(b.author || '')}</span>
-        ${b.rating ? `<span class="stars momTS">${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}</span>` : ''}
+        ${b.rating ? `<span class="momTS">${momStarsHtml(b.rating)}</span>` : ''}
       </div>`).join('')}</div>`).join('') || '<p class="mini">아직 책이 없어요. "책 추가"를 눌러 주세요.</p>';
   hydrateSrc($('mbList'));
 }
@@ -2632,14 +2642,14 @@ function openMomBookDetail(id){
         <div class="mini">${b.pages ? '전체 ' + esc(b.pages) + '쪽' : '쪽수 미입력'}${s.pct !== null ? ' · 진행 ' + s.pct + '%' : ''}</div>
         ${b.isbn ? `<div class="mini">ISBN ${esc(b.isbn)}</div>` : ''}
         ${b.start || b.end ? `<div class="mini">독서기간 ${esc(b.start || '?')} ~ ${esc(b.end || '?')}</div>` : ''}
-        ${b.rating ? `<div class="stars">${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}</div>` : ''}
+        ${b.rating ? `<div>${momStarsHtml(b.rating)}</div>` : ''}
         ${b.review ? `<p style="white-space:pre-wrap;margin:6px 0 0">${esc(b.review)}</p>` : ''}
         ${b.memo ? `<p style="white-space:pre-wrap;margin:6px 0 0">${esc(b.memo)}</p>` : ''}
       </div></div>
     <div class="row" style="margin-top:12px"><b class="grow">독서 기록</b><button class="primary sm" id="mbRead">기록 추가</button></div>
     <div class="momReads">${s.reads.map(r => `
       <div class="momRead">
-        <div><b>${esc(r.date)}</b>${r.page ? ' · ' + esc(r.from || 1) + '~' + esc(r.page) + '쪽' : ''}${r.rating ? ' <span class="stars">' + '★'.repeat(r.rating) + '</span>' : ''}</div>
+        <div><b>${esc(r.date)}</b>${r.page ? ' · ' + esc(r.from || 1) + '~' + esc(r.page) + '쪽' : ''}${r.rating ? ' ' + momStarsHtml(r.rating) : ''}</div>
         ${r.memo ? `<div class="mini" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
         <div class="row"><button class="sm" data-mbr-edit="${esc(r.rid)}">수정</button><button class="sm" data-mbr-del="${esc(r.rid)}">삭제</button></div>
       </div>`).join('') || '<p class="mini">아직 읽은 기록이 없어요.</p>'}</div>
