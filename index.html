@@ -163,6 +163,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .bingoTxt{position:relative;z-index:1;background:rgba(255,255,255,.78);border-radius:4px;padding:2px 4px;word-break:keep-all}
 .momCard{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid #f0e2a0;border-radius:10px;padding:8px;margin-top:8px}
 .momCov{width:48px;height:66px;object-fit:cover;border-radius:4px;flex:none;background:#fff8d9;display:flex;align-items:center;justify-content:center;color:#b08a00;font-size:12px}
+.momCovBtn{background:none;border:0;padding:0;flex:none;cursor:pointer;border-radius:4px}
 .momCovL{width:110px;height:150px;object-fit:cover;border-radius:6px;flex:none;background:#fff8d9;display:flex;align-items:center;justify-content:center;color:#b08a00}
 .momInfo{display:grid;gap:2px;min-width:0}
 .momDetail{display:flex;gap:12px;margin-top:8px}
@@ -2573,12 +2574,13 @@ const coverTag = (cover, cls) => cover ? `<img class="${cls}" data-cov="${esc(co
 async function renderMomBooks(){
   const box = $('v-mombook');
   box.innerHTML = `<div class="card">
-    <div class="row"><h2 class="grow" style="margin:0;font-size:19px">한글책 독서기록</h2><button class="primary" id="mbAdd">책 추가</button></div>
+    <div class="row"><h2 class="grow" style="margin:0;font-size:19px">한글책 독서기록</h2><button id="mbSearch">책나무 검색</button> <button class="primary" id="mbAdd">책 추가</button></div>
     <input id="mbQ" placeholder="제목·글쓴이 검색" style="margin-top:10px;width:100%">
     <p class="mini" id="mbCount" style="margin:8px 0 0"></p></div>
     <div id="mbList"></div>`;
   await loadMomBooks();
   $('mbAdd').onclick = () => openMomBookForm(null);
+  $('mbSearch').onclick = openMomBookSearch;
   $('mbQ').oninput = drawMomBooks;
   drawMomBooks();
 }
@@ -2590,14 +2592,15 @@ function drawMomBooks(){
     .sort((x, y) => (y.s.last?.date || '').localeCompare(x.s.last?.date || '') || (x.b.title || '').localeCompare(y.b.title || '', 'ko'));
   $('mbCount').textContent = `${list.length}권`;
   $('mbList').innerHTML = list.map(({ b, s }) => `
-    <button type="button" class="momCard" data-mb="${esc(b.id)}">
-      ${coverTag(b.cover, 'momCov')}
+    <div class="momCard" data-mb="${esc(b.id)}">
+      <button type="button" class="momCovBtn" data-mbcov="${esc(b.id)}" aria-label="독서기간·리뷰 입력">${coverTag(b.cover, 'momCov')}</button>
       <span class="momInfo">
         <b>${esc(b.title || '(제목 없음)')}</b>
         <span class="mini">${esc(b.author || '')}</span>
-        <span class="mini">${s.reads.length}번 읽음 · ${s.last ? '마지막 ' + esc(s.last.date) : '기록 없음'}${s.pct !== null ? ' · ' + s.pct + '%' : ''}</span>
+        ${b.rating ? `<span class="stars">${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}</span>` : ''}
+        <span class="mini">${b.start || b.end ? `${esc(b.start || '?')} ~ ${esc(b.end || '?')}` : '독서기간 미입력'}</span>
       </span>
-    </button>`).join('') || '<p class="mini">아직 책이 없어요. "책 추가"를 눌러 주세요.</p>';
+    </div>`).join('') || '<p class="mini">아직 책이 없어요. "책 추가"를 눌러 주세요.</p>';
   hydrateSrc($('mbList'));
 }
 function openMomBookDetail(id){
@@ -2610,6 +2613,9 @@ function openMomBookDetail(id){
         <div class="mini">${esc(b.author || '')}</div>
         <div class="mini">${b.pages ? '전체 ' + esc(b.pages) + '쪽' : '쪽수 미입력'}${s.pct !== null ? ' · 진행 ' + s.pct + '%' : ''}</div>
         ${b.isbn ? `<div class="mini">ISBN ${esc(b.isbn)}</div>` : ''}
+        ${b.start || b.end ? `<div class="mini">독서기간 ${esc(b.start || '?')} ~ ${esc(b.end || '?')}</div>` : ''}
+        ${b.rating ? `<div class="stars">${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}</div>` : ''}
+        ${b.review ? `<p style="white-space:pre-wrap;margin:6px 0 0">${esc(b.review)}</p>` : ''}
         ${b.memo ? `<p style="white-space:pre-wrap;margin:6px 0 0">${esc(b.memo)}</p>` : ''}
       </div></div>
     <div class="row" style="margin-top:12px"><b class="grow">독서 기록</b><button class="primary sm" id="mbRead">기록 추가</button></div>
@@ -2656,24 +2662,26 @@ function openMomReadForm(bookId, rid){
     if (await saveMomBooks()) openMomBookDetail(bookId);
   };
 }
-function openMomBookForm(id){
+function openMomBookForm(id, pre){
   const old = id ? momBooks.books.find(x => x.id === id) : null;
-  let coverFile = null, coverUrl = old?.cover || '', isbn = old?.isbn || '';
+  const x = old || pre || {};
+  let coverFile = null, coverUrl = x.cover || '', isbn = x.isbn || '';
   openModal(`
     <div class="row"><h3 class="grow">${old ? '책 정보 수정' : '한글책 추가'}</h3><button class="sm" id="mClose">닫기</button></div>
-    <div ${old ? 'class="hidden"' : ''}>
+    <div ${old || pre ? 'class="hidden"' : ''}>
       <div id="mbLiveBox" class="hidden"><div id="liveBox" class="liveBox"></div><div class="row"><button id="mbStop">그만두기</button></div></div>
       <div class="row"><button id="mbCam">바코드 카메라 켜기</button></div>
       <div class="row"><input id="mbIsbn" inputmode="numeric" placeholder="ISBN 직접 입력" maxlength="20" class="grow"><button id="mbLook">정보 찾기</button></div>
     </div>
     <p class="msg" id="mbMsg" aria-live="polite"></p>
-    <label>제목<input id="mbTitle" maxlength="200" value="${esc(old?.title || '')}"></label>
-    <label>글쓴이<input id="mbAuthor" maxlength="200" value="${esc(old?.author || '')}"></label>
-    <label>전체 쪽수<input id="mbPages" type="number" min="0" inputmode="numeric" value="${esc(old?.pages ?? '')}"></label>
+    <label>제목<input id="mbTitle" maxlength="200" value="${esc(x.title || '')}"></label>
+    <label>글쓴이<input id="mbAuthor" maxlength="200" value="${esc(x.author || '')}"></label>
+    <label>전체 쪽수<input id="mbPages" type="number" min="0" inputmode="numeric" value="${esc(x.pages ?? '')}"></label>
     <div class="sub" style="margin:0">표지 사진 (선택)</div>
     <div class="pasteZone" id="mbCoverPaste" contenteditable="true" data-ph="표지를 복사한 뒤 여기를 누르고 붙여넣기(Ctrl+V)하세요"></div>
     <input type="file" accept="image/*" id="mbCoverFile">
-    <label>메모<textarea id="mbMemo" maxlength="1000">${esc(old?.memo || '')}</textarea></label>
+    <label>메모<textarea id="mbMemo" maxlength="1000">${esc(x.memo || '')}</textarea></label>
+    ${momReviewFields(x)}
     <div class="row"><button class="primary" id="mbSave">저장</button></div>`);
   $('mClose').onclick = closeModal;
   const look = async c => {
@@ -2698,7 +2706,8 @@ function openMomBookForm(id){
   $('mbCam').onclick = startCam;
   $('mbStop').onclick = () => { stopLiveScan(); $('mbLiveBox').classList.add('hidden'); };
   $('mbLook').onclick = () => { const c = extractIsbn($('mbIsbn').value); if (!c) { $('mbMsg').textContent = '올바른 ISBN이 아니에요.'; return; } look(c); };
-  if (!old) startCam();
+  $('mrvRate').value = x.rating ? String(x.rating) : '';
+  if (!old && !pre) startCam();
   const setCover = f => { coverFile = f; $('mbCoverPaste').dataset.ph = '표지 준비됨 (저장하면 올라가요)'; };
   $('mbCoverFile').onchange = e => setCover(e.target.files[0] || null);
   $('mbCoverPaste').addEventListener('paste', e => {
@@ -2709,17 +2718,82 @@ function openMomBookForm(id){
   $('mbSave').onclick = async () => {
     const title = $('mbTitle').value.trim();
     if (!title) { $('mbMsg').textContent = '제목을 입력해 주세요.'; return; }
+    const rv = readMomReviewFields();
+    if (rv.start && rv.end && rv.end < rv.start) { $('mbMsg').textContent = '종료일이 시작일보다 빨라요.'; return; }
     $('mbMsg').textContent = '저장 중…';
     let cover = coverUrl;
     try { if (coverFile) cover = await uploadPhoto(coverFile); }
     catch (err) { $('mbMsg').textContent = '표지를 올리지 못했어요: ' + err.message; return; }
-    const rec = { ...(old || {}), id: old?.id || uid(), isbn, title, author: $('mbAuthor').value.trim(), pages: Number($('mbPages').value) || 0, cover, memo: $('mbMemo').value.trim(), reads: old?.reads || [] };
+    const rec = { ...(old || {}), ...rv, id: old?.id || uid(), isbn, title, author: $('mbAuthor').value.trim(), pages: Number($('mbPages').value) || 0, cover, memo: $('mbMemo').value.trim(), reads: old?.reads || [] };
     momBooks.books = old ? momBooks.books.map(x => x.id === old.id ? rec : x) : [...momBooks.books, rec];
     if (await saveMomBooks()) { closeModal(); renderMomBooks(); }
     else $('mbMsg').textContent = '';
   };
 }
+// 독서기간·평점·리뷰 입력란 (책 등록/수정 폼과 표지 선택 폼이 같이 씀)
+function momReviewFields(b){
+  return `
+    <div class="row"><label class="grow">시작일<input type="date" id="mrvStart" value="${esc(b.start || '')}"></label><label class="grow">종료일<input type="date" id="mrvEnd" value="${esc(b.end || '')}"></label></div>
+    <label>평점<select id="mrvRate">${RATE_OPTS}</select></label>
+    <label>리뷰<textarea id="mrvReview" maxlength="2000">${esc(b.review || '')}</textarea></label>`;
+}
+const readMomReviewFields = () => ({
+  start: $('mrvStart').value, end: $('mrvEnd').value,
+  rating: Number($('mrvRate').value) || 0, review: $('mrvReview').value.trim()
+});
+// 목록에서 표지를 누르면 독서기간·리뷰만 입력
+function openMomReviewForm(id){
+  const b = momBooks.books.find(x => x.id === id); if (!b) return;
+  openModal(`
+    <div class="row"><h3 class="grow">독서기간·리뷰 · ${esc(b.title || '')}</h3><button class="sm" id="mClose">닫기</button></div>
+    ${momReviewFields(b)}
+    <div class="row"><button class="primary" id="mrvSave">저장</button><span class="mini" id="mrvMsg"></span></div>`);
+  $('mrvRate').value = b.rating ? String(b.rating) : '';
+  $('mClose').onclick = closeModal;
+  $('mrvSave').onclick = async () => {
+    const v = readMomReviewFields();
+    if (v.start && v.end && v.end < v.start) { $('mrvMsg').textContent = '종료일이 시작일보다 빨라요.'; return; }
+    const next = { ...b, ...v };
+    momBooks.books = momBooks.books.map(x => x.id === id ? next : x);
+    if (await saveMomBooks()) { closeModal(); renderMomBooks(); }
+  };
+}
+// 책나무(한글책 자료)에서 검색해 골라 등록
+function openMomBookSearch(){
+  const registered = t => momBooks.books.some(b => looseT(b.title) === looseT(t));
+  openModal(`
+    <div class="row"><h3 class="grow">책나무 한글책 검색</h3><button class="sm" id="mClose">닫기</button></div>
+    <input id="mbsQ" placeholder="책 제목·글쓴이 검색" style="width:100%">
+    <p class="mini" id="mbsCount"></p>
+    <div id="mbsList"></div>
+    <div class="row" style="margin-top:12px"><button class="sm" id="mbsManual">책나무에 없으면 직접 등록</button></div>`);
+  $('mClose').onclick = closeModal;
+  $('mbsManual').onclick = () => openMomBookForm(null);
+  const draw = () => {
+    const q = $('mbsQ').value.trim().toLowerCase();
+    const list = Object.values(items.kbook || {})
+      .filter(it => !q || `${it.title || ''} ${it.author || ''}`.toLowerCase().includes(q))
+      .filter(it => !registered(it.title))
+      .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+    $('mbsCount').textContent = `${list.length}권`;
+    $('mbsList').innerHTML = list.slice(0, 100).map(it => `
+      <button type="button" class="momCard" data-mbs="${esc(it.id)}">
+        ${coverTag(it.cover, 'momCov')}
+        <span class="momInfo"><b>${esc(it.title || '(제목 없음)')}</b><span class="mini">${esc(it.author || '')}</span><span class="mini">${esc(it.stage || '')}</span></span>
+      </button>`).join('') || '<p class="mini">검색 결과가 없어요.</p>';
+    hydrateSrc($('mbsList'));
+  };
+  $('mbsQ').oninput = draw;
+  $('mbsList').onclick = e => {
+    const c = e.target.closest('[data-mbs]'); if (!c) return;
+    const it = items.kbook?.[c.dataset.mbs]; if (!it) return;
+    openMomBookForm(null, { title: it.title || '', author: it.author || '', pages: it.pages || '', cover: it.cover || '', isbn: it.isbn || '' });
+  };
+  draw();
+}
 $('v-mombook').addEventListener('click', e => {
+  const c = e.target.closest('[data-mbcov]');
+  if (c) return openMomReviewForm(c.dataset.mbcov);
   const b = e.target.closest('[data-mb]'); if (b) openMomBookDetail(b.dataset.mb);
 });
 
