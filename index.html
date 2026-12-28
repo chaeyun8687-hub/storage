@@ -435,11 +435,6 @@ async function show(){
   $('who').textContent = me ? me.email : '';
   if (me && !loaded) await loadAll();
   if (me) setView(view);
-  if (me && loaded && !window.__seraReady) {
-    window.__seraReady = true;
-    const q = new URLSearchParams(location.search);
-    if (q.get('book')) window.__seraOpenBook(q.get('cat') || 'kbook', q.get('book'));
-  }
 }
 
 /* ---------- 데이터 불러오기·저장 ---------- */
@@ -958,7 +953,7 @@ function prevPage(ds, en){
   const days0 = Object.keys(days).filter(d => d < ds).sort().reverse();
   for (const d of days0) for (const k of ['e','f','k']) {
     const hit = matList(d, k).find(x => en.ref ? x.ref === en.ref : x.title === en.title);
-    if (hit && Number(hit.pg) > 0) return Number(hit.pg);
+    if (hit && Number(hit.pg) > 0) return hit.s === 'done' ? 0 : Number(hit.pg); // 다 읽은 뒤에는 새로 1쪽부터
   }
   return 0;
 }
@@ -1046,39 +1041,18 @@ function analysisHtml(ds){
 let dayView = false; // 일일기록 보기 모드(입력칸 숨김)
 // 쪽수: 시작~끝 (시작을 안 적었으면 1쪽부터로 봐요)
 // 시작 쪽: 저장된 값이 없으면 그 전 기록의 다음 쪽(입력칸에 미리 보이는 값과 같아요)
-const pfOf = (en, ds) => Number(en.pf) || (prevPage(ds, en) + 1) || 1;
+const pfOf = (en, ds) => { const to = Number(en.pg) || 0; const p = Number(en.pf) || (prevPage(ds, en) + 1) || 1; return to && p > to ? 1 : p; }; // 시작 쪽이 끝 쪽보다 크면 1쪽으로
 const pagesRange = (en, ds) => { const to = Number(en.pg) || 0; return to ? `${pfOf(en, ds)}~${to}쪽` : ''; };
 const pagesRead = (en, ds) => { const to = Number(en.pg) || 0; return to ? Math.max(0, to - pfOf(en, ds) + 1) : 0; };
 // 학년 표시: 2026 → 초5, 2028 → 중1
 const gradeOf = y => { const g = y - 2021; return g < 1 ? '' : g <= 6 ? `초${g}` : g <= 9 ? `중${g-6}` : g <= 12 ? `고${g-9}` : ''; };
 const hmKo = t => { t = Math.round(t); const h = Math.floor(t/60), m = t % 60; return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`; };
-// 책나무 새창: 한 번 열린 창이 있으면 그 창에서 도서만 바꿔 보여줘요
-const BOOKNAMU_WIN = 'seraBooknamu', BOOKNAMU_TITLE = '세라책갈피 책나무';
-window.__seraOpenBook = (cat, id) => {
-  if (!items[cat]?.[id]) return toast('책나무에서 찾지 못했어요.');
-  closeModal();
-  document.title = BOOKNAMU_TITLE;
-  openItemDetail(cat, id);
-};
-function openBooknamuWindow(cat, id){
-  let w = null;
-  try { w = window.open('', BOOKNAMU_WIN); } catch {}
-  if (!w) return toast('팝업이 막혀 있어요. 이 사이트의 팝업을 허용해 주세요.');
-  try {
-    if (w.__seraReady && w.__seraOpenBook) {
-      w.__seraOpenBook(cat, id);
-      w.focus();
-      return;
-    }
-  } catch {}
-  w.location.href = `${location.origin}${location.pathname}?cat=${encodeURIComponent(cat)}&book=${encodeURIComponent(id)}`;
-  w.focus();
-}
+// 일일기록 보기에서 표지를 누르면 현재 창에서 책나무 도서 상세 화면을 열어요
 document.addEventListener('click', e => {
   const t = e.target.closest('.dvThumb[data-ref]'); if (!t) return;
   const [cat, id] = t.dataset.ref.split(':');
   if (!items[cat]?.[id]) return toast('책나무에 없는 자료예요.');
-  openBooknamuWindow(cat, id);
+  openItemDetail(cat, id);
 });
 function dayViewHtml(ds, d, onlyK = ''){
   const parts = DAY_S.filter(([k]) => !onlyK || k === onlyK).map(([k,n]) => {
