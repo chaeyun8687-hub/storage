@@ -794,7 +794,7 @@ $('modal').addEventListener('click', e => { if (downOnBackdrop && e.target === $
 const MENU = {
   day:      { subs: [['day','일일기록']] },
   stamp:    { subs: [['bingo','위클리 빙고'],['ebook1000','영어책 천 권']] },
-  mom:      { subs: [['mombook','한글책 독서기록'],['momref','참고자료']] },
+  mom:      { subs: [['mombook','엄마책갈피'],['momref','참고자료']] },
   book:     { subs: [['kbook','한글책'],['ebook','영어책'],['videos','영어영상'],['math','수학문제집'],['shelf','우리집 책장']] },
   stat:     { subs: [['week','주간'],['month','월별'],['bookstat','읽은 책 분석'],['plan','계획']] },
   settings: { subs: [['settings','설정']] },
@@ -2591,12 +2591,12 @@ const coverTag = (cover, cls) => cover ? `<img class="${cls}" data-cov="${esc(co
 async function renderMomBooks(){
   const box = $('v-mombook');
   box.innerHTML = `<div class="card">
-    <div class="row"><h2 class="grow" style="margin:0;font-size:19px">한글책 독서기록</h2><button id="mbSearch">책나무 검색</button> <button class="primary" id="mbAdd">책 추가</button></div>
+    <div class="row"><h2 class="grow" style="margin:0;font-size:19px">엄마책갈피</h2><button id="mbSearch">책나무 검색</button> <button class="primary" id="mbAdd">책 추가</button></div>
     <input id="mbQ" placeholder="제목·글쓴이 검색" style="margin-top:10px;width:100%">
     <p class="mini" id="mbCount" style="margin:8px 0 0"></p></div>
     <div id="mbList"></div>`;
   await loadMomBooks();
-  $('mbAdd').onclick = () => openMomBookForm(null);
+  $('mbAdd').onclick = () => openMomAdd();
   $('mbSearch').onclick = openMomBookSearch;
   $('mbQ').oninput = drawMomBooks;
   drawMomBooks();
@@ -2696,7 +2696,7 @@ function openMomBookForm(id, pre){
   let coverFile = null, coverUrl = x.cover || '', isbn = x.isbn || '';
   openModal(`
     <div class="row"><h3 class="grow">${old ? '책 정보 수정' : '한글책 추가'}</h3><button class="sm" id="mClose">닫기</button></div>
-    <div ${old || pre ? 'class="hidden"' : ''}>
+    <div ${old || pre || !isTouchDevice() ? 'class="hidden"' : ''}>
       <div id="mbLiveBox" class="hidden"><div id="liveBox" class="liveBox"></div><div class="row"><button id="mbStop">그만두기</button></div></div>
       <div class="row"><button id="mbCam">바코드 카메라 켜기</button></div>
       <div class="row"><input id="mbIsbn" inputmode="numeric" placeholder="ISBN 직접 입력" maxlength="20" class="grow"><button id="mbLook">정보 찾기</button></div>
@@ -2737,7 +2737,7 @@ function openMomBookForm(id, pre){
   $('mbStop').onclick = () => { stopLiveScan(); $('mbLiveBox').classList.add('hidden'); };
   $('mbLook').onclick = () => { const c = extractIsbn($('mbIsbn').value); if (!c) { $('mbMsg').textContent = '올바른 ISBN이 아니에요.'; return; } look(c); };
   $('mrvRate').value = x.rating ? String(x.rating) : '';
-  if (!old && !pre) startCam();
+  if (!old && !pre && isTouchDevice()) startCam();
   const setCover = f => { coverFile = f; $('mbCoverPaste').dataset.ph = '표지 준비됨 (저장하면 올라가요)'; };
   $('mbCoverFile').onchange = e => setCover(e.target.files[0] || null);
   $('mbCoverPaste').addEventListener('paste', e => {
@@ -2754,7 +2754,7 @@ function openMomBookForm(id, pre){
     let cover = coverUrl;
     try { if (coverFile) cover = await uploadPhoto(coverFile); }
     catch (err) { $('mbMsg').textContent = '표지를 올리지 못했어요: ' + err.message; return; }
-    const rec = { ...(old || {}), ...rv, id: old?.id || uid(), isbn, title, author: $('mbAuthor').value.trim(), pages: Number($('mbPages').value) || 0, cover, memo: $('mbMemo').value.trim(), reads: old?.reads || [] };
+    const rec = { ...(old || {}), ...rv, kid: x.kid || old?.kid || '', id: old?.id || uid(), isbn, title, author: $('mbAuthor').value.trim(), pages: Number($('mbPages').value) || 0, cover, memo: $('mbMemo').value.trim(), reads: old?.reads || [] };
     momBooks.books = old ? momBooks.books.map(x => x.id === old.id ? rec : x) : [...momBooks.books, rec];
     if (await saveMomBooks()) { closeModal(); renderMomBooks(); }
     else $('mbMsg').textContent = '';
@@ -2788,6 +2788,51 @@ function openMomReviewForm(id){
     if (await saveMomBooks()) { closeModal(); renderMomBooks(); }
   };
 }
+// 바코드(카메라)는 터치 기기(휴대폰·태블릿)에서만 씁니다
+const isTouchDevice = () => matchMedia('(pointer: coarse)').matches;
+// 책나무에 등록이 끝나면 엄마책갈피 정보(독서기간·평점·리뷰)를 입력하러 가요
+const momAfterKbook = kid => {
+  const it = items.kbook?.[kid];
+  if (!it) return renderMomBooks();
+  openMomBookForm(null, { kid, title: it.title || '', author: it.author || '', pages: it.pages || '', cover: it.cover || '', isbn: it.isbn || '' });
+};
+// 책 추가: 책나무 직접추가와 같은 화면 (검색 · 직접추가 · 바코드(모바일))
+function openMomAdd(){
+  openModal(`
+    <div class="row"><h3 class="grow">책 추가</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="row"><input id="mbaKw" placeholder="책 제목" class="grow"><button class="primary" id="mbaOk">검색</button><button id="mbaManual">직접추가</button></div>
+    ${isTouchDevice() ? '<div class="row"><button id="mbaBarcode">바코드로 추가</button></div>' : ''}
+    <p class="msg" id="mbaMsg" aria-live="polite"></p>
+    <div class="pick" id="mbaList"></div>`);
+  $('mClose').onclick = closeModal;
+  $('mbaManual').onclick = () => openItemForm('kbook', null, null, momAfterKbook);
+  if (isTouchDevice()) $('mbaBarcode').onclick = () => openBarcodeAdd('kbook', momAfterKbook);
+  let results = [], timer = 0, seq = 0;
+  const run = async () => {
+    const q = $('mbaKw').value.trim();
+    clearTimeout(timer);
+    if (!q) { seq++; results = []; $('mbaMsg').textContent = ''; $('mbaList').innerHTML = ''; return; }
+    const my = ++seq;
+    $('mbaMsg').textContent = '검색하는 중이에요…'; $('mbaList').innerHTML = '';
+    try {
+      const found = await searchNl(q);
+      if (my !== seq) return;
+      results = found;
+      $('mbaMsg').textContent = results.length ? `${results.length}개를 찾았어요. 고르면 입력 창에 채워져요.` : '검색 결과가 없어요.';
+      $('mbaList').innerHTML = results.map((r, i) => `<button data-i="${i}">${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}</span></button>`).join('');
+    } catch (err) { $('mbaMsg').textContent = '검색하지 못했어요: ' + err.message; }
+  };
+  $('mbaOk').onclick = run;
+  $('mbaKw').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 500); });
+  $('mbaKw').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+  $('mbaKw').focus();
+  $('mbaList').onclick = async e => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const r = results[Number(b.dataset.i)]; if (!r) return;
+    const extra = r.isbn && !r.cover ? await lookupBook(r.isbn).catch(() => ({})) : {};
+    openItemForm('kbook', null, { isbn: r.isbn || '', title: r.title, author: r.author || extra.author || '', stage: '', pages: r.pages || extra.pages || 0, series: '', memo: '', cover: r.cover || extra.cover || '', score: 0 }, momAfterKbook);
+  };
+}
 // 책나무(한글책 자료)에서 검색해 골라 등록
 function openMomBookSearch(){
   const registered = t => momBooks.books.some(b => looseT(b.title) === looseT(t));
@@ -2798,7 +2843,7 @@ function openMomBookSearch(){
     <div id="mbsList"></div>
     <div class="row" style="margin-top:12px"><button class="sm" id="mbsManual">책나무에 없으면 직접 등록</button></div>`);
   $('mClose').onclick = closeModal;
-  $('mbsManual').onclick = () => openMomBookForm(null);
+  $('mbsManual').onclick = () => openItemForm('kbook', null, null, momAfterKbook);
   const draw = () => {
     const q = squash($('mbsQ').value);
     const list = Object.values(items.kbook || {})
@@ -2817,7 +2862,7 @@ function openMomBookSearch(){
   $('mbsList').onclick = e => {
     const c = e.target.closest('[data-mbs]'); if (!c) return;
     const it = items.kbook?.[c.dataset.mbs]; if (!it) return;
-    openMomBookForm(null, { title: it.title || '', author: it.author || '', pages: it.pages || '', cover: it.cover || '', isbn: it.isbn || '' });
+    openMomBookForm(null, { kid: it.id, title: it.title || '', author: it.author || '', pages: it.pages || '', cover: it.cover || '', isbn: it.isbn || '' });
   };
   draw();
 }
