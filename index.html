@@ -2217,7 +2217,8 @@ function openItemDetail(cat, id, back){
   $('dEdit').onclick = () => openItemForm(cat, it, null, back ? nid => back(nid) : null);
   $('dDel').onclick = async () => {
     if (!confirm('이 항목을 삭제할까요? (일일기록의 기록은 남아요)')) return;
-    if (await removeItem(cat, id)) { closeModal(); renderItems(cat); }
+    // 시리즈에서 들어온 경우 삭제 후 시리즈 도서목록으로 돌아가요
+    if (await removeItem(cat, id)) { renderItems(cat); if (back) back(); else closeModal(); }
   };
 }
 
