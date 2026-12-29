@@ -89,6 +89,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dayTop{display:grid;grid-template-columns:minmax(240px,300px) 1fr;gap:12px;align-items:start}
 .dayInfo h2{margin:0 0 8px;font-size:19px}
 .calHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.calNav{display:inline-flex;align-items:center;gap:4px}
 .calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
 .calGrid .dow{font-size:12px;color:var(--mute);padding:4px 0}
 .calD{min-height:38px;padding:0;border:0;background:none;border-radius:50%;position:relative}
@@ -889,7 +890,7 @@ function renderCal(){
     const ds = iso(new Date(y, mo, d));
     cells += `<button type="button" class="calD${ds===sel?' sel':''}${ds===tds?' tod':''}" data-cal="${ds}">${d}${dayHasData(ds)?'<i></i>':''}</button>`;
   }
-  return `<div class="calHead"><button class="sm" data-cm="-1" aria-label="이전 달">‹</button><b>${y}년 ${mo+1}월</b><button class="sm" data-cm="1" aria-label="다음 달">›</button></div>
+  return `<div class="calHead"><span class="calNav"><button class="sm" data-cy="-1" aria-label="이전 해">«</button><button class="sm" data-cm="-1" aria-label="이전 달">‹</button></span><b>${y}년 ${mo+1}월</b><span class="calNav"><button class="sm" data-cm="1" aria-label="다음 달">›</button><button class="sm" data-cy="1" aria-label="다음 해">»</button></span></div>
     <div class="calGrid">${DOW.map(w => `<span class="dow">${w}</span>`).join('')}${cells}</div>`;
 }
 
@@ -1499,8 +1500,9 @@ $('v-day').addEventListener('click', async e => {
   if (b.dataset.msub) { mSubj = b.dataset.msub; return renderDay(); }
   if (b.dataset.mm) { mMonth = new Date(mMonth.getFullYear(), mMonth.getMonth() + Number(b.dataset.mm), 1); return renderDay(); }
   if (b.id === 'dayViewBtn') { await navAway(); dayView = !dayView; return renderDay(); }
-  if (b.dataset.cm !== undefined) {
-    calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(b.dataset.cm), 1);
+  if (b.dataset.cy !== undefined || b.dataset.cm !== undefined) {
+    const dy = b.dataset.cy !== undefined ? Number(b.dataset.cy) * 12 : Number(b.dataset.cm);
+    calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + dy, 1);
     $('calBox').innerHTML = renderCal(); return;
   }
   if (b.dataset.cal) { await navAway(); cur = parse(b.dataset.cal); return renderDay(); }
