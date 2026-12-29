@@ -2221,7 +2221,9 @@ function itemHistory(cat, id){
   }
   // 엑셀로 가져온 읽은 기록 (일일기록에는 넣지 않고 책 정보에만 있어요)
   const [c0, id0] = [cat, id], it0 = items[c0]?.[id0];
-  for (const r of (it0?.readLog || [])) out.push({ id: 'log-' + r.date, ref, title: it0.title, s: 'done', sc: Number(r.rate) || 0, pg: 0, tot: 0, memo: '', ds: r.date, k: 'e', cnt: Number(r.n) || 1, imported: true });
+  // 일일기록(영어책읽기)에 이미 같은 날짜·같은 책이 있으면 엑셀 기록은 다시 보여주지 않아요 (중복 방지)
+  const dayKeys = new Set(out.filter(h => h.k === 'e').map(h => h.ds));
+  for (const r of (it0?.readLog || [])) if (!(cat === 'ebook' && dayKeys.has(r.date))) out.push({ id: 'log-' + r.date, ref, title: it0.title, s: 'done', sc: Number(r.rate) || 0, pg: 0, tot: 0, memo: '', ds: r.date, k: 'e', cnt: Number(r.n) || 1, imported: true });
   return out.sort((a, b) => b.ds.localeCompare(a.ds));
 }
 function openItemDetail(cat, id, back){
