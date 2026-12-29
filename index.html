@@ -3623,8 +3623,8 @@ function parseListenPages(v){
   if (m) return { pf: +m[1], pg: +m[2], tot: +m[3] };
   m = s.match(/^(\d+)\/(\d+)$/);
   if (m) return { pf: 1, pg: +m[1], tot: +m[2] };
-  const n = Number(s) || 0;
-  return { pf: n ? 1 : 0, pg: n, tot: 0 };
+  const n = Number(s) || 0;   // 숫자만 있으면 책 전체 쪽수예요 (다 읽은 것으로 봐요)
+  return { pf: n ? 1 : 0, pg: n, tot: n };
 }
 // 엑셀의 한 줄을 집중듣기 기록 한 건으로 바꿔요. 제목의 [단계]는 단계 칸으로 옮겨요.
 function parseListenBooks(buf){
@@ -3791,7 +3791,7 @@ async function importKorBooks(file, msg){
     if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
     m.set(ref, { ref, title: it.title, s: r.tot && r.pg >= r.tot ? 'done' : 'reading', pf: r.pf, pg: r.pg, tot: r.tot, sc: r.sc });
   }
-  let added = 0, dupSkip = 0;
+  let added = 0, dupSkip = 0, fixed = 0;
   const dates = [...byDate.keys()].sort();
   for (let i = 0; i < dates.length; i++) {
     const ds = dates[i];
@@ -3801,7 +3801,13 @@ async function importKorBooks(file, msg){
     const have = new Set(next.map(x => x.ref));
     let changed = false;
     for (const [ref, e] of byDate.get(ds)) {
-      if (have.has(ref)) { dupSkip++; continue; }
+      if (have.has(ref)) {
+        // 이미 같은 날 기록이 있어요. 쪽수 정보가 비어 있으면 채워 넣고, 나머지는 그대로 둬요.
+        const idx = next.findIndex(x => x.ref === ref), ex = next[idx];
+        if (!Number(ex.tot) && e.tot) { next[idx] = { ...ex, s: e.s, pf: e.pf, pg: e.pg, tot: e.tot, sc: ex.sc || e.sc }; changed = true; fixed++; }
+        else dupSkip++;
+        continue;
+      }
       next.push({ id: uid(), ...e, memo: '', cov: '' });
       changed = true; added++;
     }
@@ -3821,7 +3827,7 @@ async function importKorBooks(file, msg){
     filled++;
     await saveItem('kbook', next);
   });
-  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 한글책읽기 기록 ${added}건을 일일기록에 넣었어요(이미 있던 기록 ${dupSkip}건은 건너뜀) · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜나 제목이 없어 건너뜀 ${skipped}줄` : '');
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 한글책읽기 기록 ${added}건을 일일기록에 넣었어요(이미 있던 기록 ${dupSkip}건은 건너뜀, 쪽수를 채운 기록 ${fixed}건) · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜나 제목이 없어 건너뜀 ${skipped}줄` : '');
   msg.textContent = summary;
   alert(summary);
 }
