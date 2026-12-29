@@ -1191,7 +1191,10 @@ async function patchFromForm(ds, fn){
 }
 async function saveForm(){
   const ds = iso(cur);
-  if (await saveDay(ds, collectDay())) { sessionStorage.setItem('flashSaved', '1'); location.reload(); }
+  if (await saveDay(ds, collectDay())) {
+    sessionStorage.setItem('flashSaved', JSON.stringify({ view, cur: iso(cur), dayView, dayTab }));
+    location.reload();
+  }
 }
 function flashSaved(){
   const btn = $('dSave'); if (!btn) return;
@@ -2247,7 +2250,7 @@ function openItemDetail(cat, id, back){
   // 과목별 탭: 기록이 있는 과목만 탭으로 보여 줘요 (예: 영어책읽기 / 집중듣기)
   const kinds = [...new Set(hist.map(h => h.k))];
   let hk = kinds[0];
-  const tabsOf = () => kinds.length > 1 ? kinds.map(k => `<button type="button" class="sm" data-htab="${k}" style="${k === hk ? 'background:var(--pink);color:#fff;border-color:var(--pink)' : ''}">${DAY_S.find(([x]) => x === k)[1]} ${hist.filter(h => h.k === k).length}</button>`).join('') : '';
+  const tabsOf = () => kinds.length > 1 ? kinds.map(k => `<button type="button" class="sm" data-htab="${k}" style="${k === hk ? 'background:var(--pink);color:#fff;border-color:var(--pink)' : ''}">${DAY_S.find(([x]) => x === k)[1]}</button>`).join('') : '';
   const rowsOf = list => list.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${list.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h, h.ds) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>';
   openModal(`
     <div class="row"><h3 class="grow">${esc(it.title||'')}</h3>${back ? '<button class="sm" id="mBack">돌아가기</button>' : ''}<button class="sm" id="mClose">닫기</button></div>
@@ -4068,7 +4071,18 @@ $('v-settings').addEventListener('change', async e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
 
 /* ---------- 입력 후 새로고침: 저장 문구를 다시 보여 줘요 ---------- */
-if (sessionStorage.getItem('flashSaved')) { sessionStorage.removeItem('flashSaved'); setTimeout(() => toast('일일기록을 저장했어요 ✓'), 800); }
+{
+  let fl = null;
+  try { fl = JSON.parse(sessionStorage.getItem('flashSaved') || 'null'); } catch (e) { fl = null; }
+  sessionStorage.removeItem('flashSaved');
+  if (fl) {
+    if (fl.view) view = fl.view;
+    if (fl.cur) cur = parse(fl.cur);
+    dayView = !!fl.dayView;
+    dayTab = fl.dayTab || 'day';
+    setTimeout(() => toast('일일기록을 저장했어요 ✓'), 800);
+  }
+}
 
 /* ---------- 서비스 워커 (설치용, 앱 파일 캐시) ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
