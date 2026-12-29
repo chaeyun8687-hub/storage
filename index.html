@@ -2124,7 +2124,7 @@ async function mergeDuplicates(msg){
         if (!t) { out.push(en); continue; }
         changed = true; moved++;
         const at = out.findIndex(x => x.ref === t.ref);
-        if (at >= 0) { const c = { ...out[at] }; c.cnt = (Number(c.cnt) || 1) + (Number(en.cnt) || 1); if (c.cnt <= 1) delete c.cnt; out[at] = c; }
+        if (at >= 0) { /* 같은 날 같은 책은 한 번만 남겨요 (횟수를 더하지 않아요) */ }
         else out.push({ ...en, ref: t.ref, title: t.title });
       }
       mat[k] = out;
@@ -3439,6 +3439,27 @@ $('v-settings').addEventListener('click', async e => {
     b.disabled = false; return;
   }
   if (e.target.id === 'dupMerge') { await mergeDuplicates($('dupMsg')); return; }
+  if (e.target.id === 'cntFixBtn') {
+    const msg = $('cntFixMsg');
+    const from = $('cntFixFrom').value, to = $('cntFixTo').value;
+    if (from && to && from > to) { msg.textContent = '시작일이 끝일보다 늦어요.'; return; }
+    const inRange = ds => (!from || ds >= from) && (!to || ds <= to);
+    const label = from || to ? `${from || '처음'} ~ ${to || '마지막'}` : '전체 기간';
+    const dates = Object.keys(days).filter(ds => inRange(ds) && Object.values(days[ds]?.mat || {}).some(a => (a || []).some(en => Number(en.cnt) > 1)));
+    if (!dates.length) { msg.textContent = `${label}에 횟수가 2회 이상인 기록이 없어요.`; return; }
+    if (!confirm(`${label}에서 횟수 2회 이상인 기록 ${dates.length}일을 1회로 바꿀까요?`)) return;
+    let n = 0;
+    for (const ds of dates) {
+      const old = rec(ds), mat = {};
+      for (const k of Object.keys(old.mat || {})) mat[k] = (old.mat[k] || []).map(en => {
+        if (!(Number(en.cnt) > 1)) return en;
+        n++; const { cnt, ...rest } = en; return rest;
+      });
+      if (!await saveDay(ds, { mat: { ...(old.mat || {}), ...mat } })) { msg.textContent = '저장하지 못했어요.'; return; }
+    }
+    msg.textContent = `${n}건을 1회로 바꿨어요.`;
+    return;
+  }
   if (e.target.id === 'dupBtn') {
     const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).map(x => ({ ...x, cat })));
     const used = new Set(), groups = [];
@@ -3677,7 +3698,7 @@ async function importReadBooks(file, msg){
     if (!byDate.has(r.date)) byDate.set(r.date, new Map());
     const m = byDate.get(r.date);
     const cur = m.get(ref);
-    if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
+    if (cur) continue;   // 같은 날 같은 책은 1회로 넣어요
     const tot = Number(r.pages) || 0;
     m.set(ref, { ref, title: it.title, s: 'done', pf: tot ? 1 : 0, pg: tot, tot, sc: r.rate || 0 });
   }
@@ -3796,7 +3817,7 @@ async function importListenBooks(file, msg){
     if (!byDate.has(r.date)) byDate.set(r.date, new Map());
     const m = byDate.get(r.date);
     const cur = m.get(ref);
-    if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
+    if (cur) continue;   // 같은 날 같은 책은 1회로 넣어요
     m.set(ref, { ref, title: it.title, s: r.tot && r.pg >= r.tot ? 'done' : 'reading', pf: r.pf, pg: r.pg, tot: r.tot, sc: r.sc });
   }
   let added = 0, dupSkip = 0;
@@ -3895,7 +3916,7 @@ async function importKorBooks(file, msg){
     if (!byDate.has(r.date)) byDate.set(r.date, new Map());
     const m = byDate.get(r.date);
     const cur = m.get(ref);
-    if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
+    if (cur) continue;   // 같은 날 같은 책은 1회로 넣어요
     m.set(ref, { ref, title: it.title, s: r.tot && r.pg >= r.tot ? 'done' : 'reading', pf: r.pf, pg: r.pg, tot: r.tot, sc: r.sc });
   }
   let added = 0, dupSkip = 0, fixed = 0;
@@ -4011,6 +4032,11 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
       <div id="nopList" style="margin-top:10px"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">같은 날 횟수를 1회로 맞추기</h2>
+      <p class="mini" style="margin:0 0 10px">같은 날짜·같은 책에 "(N회)"로 합쳐진 일일기록을 1회로 되돌려요. 쪽수·상태·평점은 그대로 둬요. 날짜를 비우면 전체, 하나만 고르면 그 날짜만 바뀌어요.</p>
+      <div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><input type="date" id="cntFixFrom" aria-label="시작일"><span class="mini">~</span><input type="date" id="cntFixTo" aria-label="끝일"></div>
+      <button class="sm primary" id="cntFixBtn">1회로 맞추기</button>
+      <p class="msg" id="cntFixMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">중복 의심 도서 찾기</h2>
       <p class="mini" style="margin:0 0 10px">한글책·영어책 목록에서 제목과 글쓴이가 같아 보이는 책을 모아 보여줘요. 자동으로 합치지는 않으니, 눌러서 확인하고 필요 없는 책을 빼 주세요.</p>
       <button class="sm" id="dupBtn">중복 의심 찾기</button>
