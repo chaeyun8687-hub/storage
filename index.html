@@ -3391,9 +3391,10 @@ $('v-settings').addEventListener('click', async e => {
     return;
   }
 
-  if (e.target.id === 'clearEngBtn') {
-    await clearEnglishEntries('2026-03-01', '2026-10-31', $('clearEngMsg'));
-    return;
+  if (e.target.id === 'backupBtn') {
+    const b = e.target; b.disabled = true;
+    try { await downloadBackup($('backupMsg')); } catch (err) { $('backupMsg').textContent = '백업하지 못했어요: ' + err.message; }
+    b.disabled = false; return;
   }
   if (e.target.id === 'dupMerge') { await mergeDuplicates($('dupMsg')); return; }
   if (e.target.id === 'dupBtn') {
@@ -3613,65 +3614,152 @@ async function importReadBooks(file, msg){
   msg.textContent = summary;
   alert(summary);
 }
-// 11~12월 영어책읽기 기록을 복구해요 (ebook-history.json). 이미 있는 기록은 그대로 두고, 빠진 기록만 넣어요.
-async function restoreEnglishFromHistory(file, msg){
-  const list = JSON.parse(await file.text());
-  if (!Array.isArray(list)) throw new Error('기록 파일 형식이 맞지 않아요.');
-  const rows = list.filter(x => x && x.title && String(x.date || '').slice(0, 10) >= '2026-11-01' && String(x.date || '').slice(0, 10) <= '2026-12-31');
-  if (!rows.length) { msg.textContent = '11~12월 기록이 파일에 없어요.'; return; }
-  const bookOf = new Map(), byDate = {};
-  let created = 0;
-  msg.textContent = '책 정보를 확인하는 중이에요…';
+/* ---------- 읽은 집중듣기 목록(엑셀) 가져오기 ---------- */
+// 쪽수 칸(예: "117~173 / 216", "1~32 / 32", "40")을 시작 쪽·끝 쪽·전체 쪽으로 나눠요.
+function parseListenPages(v){
+  const s = String(v ?? '').replace(/\s/g, '');
+  let m = s.match(/^(\d+)~(\d+)\/(\d+)$/);
+  if (m) return { pf: +m[1], pg: +m[2], tot: +m[3] };
+  m = s.match(/^(\d+)\/(\d+)$/);
+  if (m) return { pf: 1, pg: +m[1], tot: +m[2] };
+  const n = Number(s) || 0;
+  return { pf: n ? 1 : 0, pg: n, tot: 0 };
+}
+// 엑셀의 한 줄을 집중듣기 기록 한 건으로 바꿔요. 제목의 [단계]는 단계 칸으로 옮겨요.
+function parseListenBooks(buf){
+  const X = window.XLSX;
+  const wb = X.read(buf, { type: 'array' });
+  const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  const out = []; let skipped = 0;
   for (const r of rows) {
-    const key = looseT(r.title);
-    let it = bookOf.get(key) || findDup('ebook', null, r.title, r.author || '');
-    if (!it) {
-      it = { id: uid(), isbn: '', stage: '', title: r.title, author: r.author || '', pages: Number(r.pages) || 0, series: '', memo: '', cover: '', score: 0, created: Date.now(), home: false };
-      items.ebook ||= {}; items.ebook[it.id] = it;
-      await saveItem('ebook', it); created++;
-    }
-    bookOf.set(key, it);
-    const ds = String(r.date).slice(0, 10), ref = `ebook:${it.id}`;
-    byDate[ds] ||= new Map();
-    byDate[ds].set(ref, { it, n: (byDate[ds].get(ref)?.n || 0) + 1 });
+    const raw = String(r['책제목'] ?? '').trim();
+    const m = raw.match(/^\[([^\]]*)\]\s*/);
+    const title = (m ? raw.slice(m[0].length) : raw).trim();
+    const date = String(r['집듣날짜'] ?? '').trim().slice(0, 10);
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skipped++; continue; }
+    out.push({
+      title, date,
+      stage: m ? m[1].trim() : '',
+      author: String(r['작가(글)'] ?? '').trim(),
+      series: String(r['시리즈'] ?? '').trim(),
+      home: String(r['우리집책장'] ?? '').trim().toUpperCase() === 'O',
+      sc: READ_RATE_MAP[String(r['평가'] ?? '').trim()] || 0,
+      ...parseListenPages(r['쪽수']),
+    });
   }
-  let added = 0, skipped = 0;
-  const dates = Object.keys(byDate).sort();
+  return { out, skipped };
+}
+// 책나무(영어책)에 책을 등록하고, 집듣날짜별로 일일기록의 집중듣기 칸에 넣어요.
+// 같은 책은 하나로 합치고, 같은 날 같은 책이 이미 일일기록에 있으면 다시 넣지 않아요.
+async function importListenBooks(file, msg){
+  await loadXlsx();
+  const { out: rows, skipped } = parseListenBooks(await file.arrayBuffer());
+  if (!rows.length) { msg.textContent = '가져올 집중듣기 기록이 없어요. 책제목과 집듣날짜 칸을 확인해 주세요.'; return; }
+  // ① 책 등록: 같은 책은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
+  const groups = new Map();
+  for (const r of rows) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
+  let created = 0, existed = 0; const toCreate = [], bookOf = new Map();
+  msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
+  for (const [gk, g] of groups) {
+    let it = findDup('ebook', null, g.title, g.author);
+    if (it) {
+      existed++;
+      const patch = {};
+      if (!it.stage && g.stage) patch.stage = g.stage;
+      if (!it.author && g.author) patch.author = g.author;
+      if (!it.series && g.series) patch.series = g.series;
+      if (!Number(it.pages) && g.tot) patch.pages = g.tot;
+      if (g.home && !it.home) patch.home = true;
+      if (Object.keys(patch).length) await saveItem('ebook', { ...it, ...patch });
+      it = items.ebook[it.id];
+    } else {
+      it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.tot || 0, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
+      items.ebook ||= {}; items.ebook[it.id] = it;   // 바로 목록에 넣어, 같은 실행 안에서 중복으로 만들지 않아요
+      toCreate.push(it); created++;
+    }
+    bookOf.set(gk, it);
+  }
+  if (!await saveItemsBulk('ebook', toCreate)) return;
+  // ② 일일기록: 집듣날짜별로 집중듣기(f) 칸에 넣어요.
+  const byDate = new Map();
+  for (const r of rows) {
+    const it = bookOf.get(looseT(r.title)); if (!it) continue;
+    const ref = `ebook:${it.id}`;
+    if (!byDate.has(r.date)) byDate.set(r.date, new Map());
+    const m = byDate.get(r.date);
+    const cur = m.get(ref);
+    if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
+    m.set(ref, { ref, title: it.title, s: r.tot && r.pg >= r.tot ? 'done' : 'reading', pf: r.pf, pg: r.pg, tot: r.tot, sc: r.sc });
+  }
+  let added = 0, dupSkip = 0;
+  const dates = [...byDate.keys()].sort();
   for (let i = 0; i < dates.length; i++) {
     const ds = dates[i];
-    msg.textContent = `기록을 넣는 중… ${i + 1}/${dates.length}일`;
+    msg.textContent = `일일기록에 넣는 중… ${i + 1}/${dates.length}일`;
     const old = rec(ds);
-    const next = [...((old.mat || {}).e || [])];
+    const next = [...((old.mat || {}).f || [])];
     const have = new Set(next.map(x => x.ref));
     let changed = false;
-    for (const [ref, { it, n }] of byDate[ds]) {
-      if (have.has(ref)) { skipped++; continue; }
-      next.push({ id: uid(), ref, title: it.title, s: 'done', pg: 0, tot: 0, sc: 0, memo: '', cov: '', ...(n > 1 ? { cnt: n } : {}) });
+    for (const [ref, e] of byDate.get(ds)) {
+      if (have.has(ref)) { dupSkip++; continue; }
+      next.push({ id: uid(), ...e, memo: '', cov: '' });
       changed = true; added++;
     }
-    if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), e: next } })) return;
+    if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), f: next } })) return;
   }
-  const summary = `완료됐어요! 11~12월 영어책읽기 기록 ${added}건을 넣었어요. 이미 있던 기록 ${skipped}건은 그대로 뒀어요.` + (created ? ` 책나무에 없던 책 ${created}권도 등록했어요.` : '');
+  // ③ ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
+  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
+  let filled = 0, covers = 0, many = 0, none = 0, done = 0;
+  await runPool(todo, 4, async it => {
+    const r = await findEdition(it);
+    done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
+    if (!r.isbn) { if (r.many) many++; else none++; return; }
+    const b = await lookupBook(r.isbn).catch(() => ({}));
+    const cur = items.ebook[it.id] || it;
+    const next = { ...cur, isbn: r.isbn, cover: b.cover || cur.cover || '', pages: Number(cur.pages) || b.pages || 0, author: cur.author || b.author || '' };
+    if (b.cover) covers++;
+    filled++;
+    await saveItem('ebook', next);
+  });
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 집중듣기 기록 ${added}건을 일일기록에 넣었어요(이미 있던 기록 ${dupSkip}건은 건너뜀) · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜나 제목이 없어 건너뜀 ${skipped}줄` : '');
   msg.textContent = summary;
   alert(summary);
 }
-// 일일기록의 영어책읽기 기록을 기간 안에서 모두 지워요. 책나무의 책은 그대로 남아요.
-async function clearEnglishEntries(from, to, msg){
-  const targets = Object.keys(days).filter(ds => ds >= from && ds <= to && ((days[ds]?.mat || {}).e || []).length);
-  const total = targets.reduce((a, ds) => a + days[ds].mat.e.length, 0);
-  if (!targets.length) { msg.textContent = '지울 영어책읽기 기록이 없어요.'; return; }
-  if (!confirm(`${from} ~ ${to} 사이의 영어책읽기 기록 ${total}건(${targets.length}일)을 지울까요? 되돌릴 수 없어요.`)) return;
-  for (let i = 0; i < targets.length; i++) {
-    const ds = targets[i];
-    msg.textContent = `지우는 중… ${i + 1}/${targets.length}일`;
-    const old = rec(ds);
-    if (!await saveDay(ds, { mat: { ...(old.mat || {}), e: [] } })) return;
-  }
-  msg.textContent = `완료됐어요! 영어책읽기 기록 ${total}건(${targets.length}일)을 지웠어요.`;
-  alert(msg.textContent);
+/* ---------- 백업 파일 받기 (기록을 JSON 한 파일로) ---------- */
+// 사진(표지·자료 사진)은 포함하지 않아요. 국립중앙도서관 인증키는 보안상 빼요.
+async function downloadBackup(msg){
+  msg.textContent = '백업 파일을 만드는 중이에요…';
+  const [d, i, st, sh] = await Promise.all([
+    fetchAllRows('days', ['date']),
+    fetchAllRows('items', ['category', 'id']),
+    fetchAllRows('settings', ['key']),
+    fetchAllRows('shelf_books', []),
+  ]);
+  if (d.error || i.error || st.error) { msg.textContent = '백업하지 못했어요: ' + (d.error?.message || i.error?.message || st.error?.message); return; }
+  const body = {
+    format: 'sera-backup-v1',
+    app: '세라책갈피',
+    exported_at: new Date().toISOString(),
+    days: (d.data || []).map(r => ({ date: r.date, data: r.data || {}, updated_at: r.updated_at })),
+    items: (i.data || []).map(r => ({ category: r.category, id: r.id, data: r.data || {}, updated_at: r.updated_at })),
+    settings: (st.data || []).filter(r => r.key !== 'nl_cert_key').map(r => ({ key: r.key, data: r.data, updated_at: r.updated_at })),
+    shelf_books: sh.error ? [] : (sh.data || []),
+  };
+  const blob = new Blob([JSON.stringify(body)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `sera-backup-${iso(new Date())}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const books = body.items.length, dayN = body.days.length;
+  msg.textContent = `백업 파일을 받았어요. 일일기록 ${dayN}일, 책나무 ${books}권, 설정 ${body.settings.length}개.` + (sh.error ? ' (shelf_books 표는 읽지 못해 빼고 받았어요)' : '');
 }
 function renderSettings(){
   $('v-settings').innerHTML = `
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">백업 파일 받기</h2>
+      <p class="mini" style="margin:0 0 10px">일일기록, 책나무, 엄마책갈피 등 기록을 날짜가 붙은 JSON 파일 하나로 받아요. 사진은 들어 있지 않아요. 큰 작업 전에 받아 두세요.</p>
+      <button class="sm primary" id="backupBtn">백업 파일 받기</button>
+      <p class="msg" id="backupMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">쪽수 없는 도서 찾기</h2>
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
@@ -3692,14 +3780,10 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">엑셀의 읽은 영어책을 책나무에 등록해요. 이미 있는 책은 다시 만들지 않아요. 등록할 때 ISBN과 표지를 온라인에서 찾아 함께 채워요. 일일기록에는 넣지 않아요.</p>
       <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="bkXls"></label>
       <p class="msg" id="bkXlsMsg"></p></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">영어책읽기 기록 지우기 (3월~10월)</h2>
-      <p class="mini" style="margin:0 0 10px">일일기록의 영어책읽기 기록 중 2026년 3월 1일부터 10월 31일까지의 기록을 모두 지워요. 책나무의 책은 그대로 남아요.</p>
-      <button class="sm" id="clearEngBtn">3월~10월 영어책읽기 기록 지우기</button>
-      <p class="msg" id="clearEngMsg"></p></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">11~12월 영어책읽기 기록 복구</h2>
-      <p class="mini" style="margin:0 0 10px">ebook-history.json 파일을 고르면 11월~12월 영어책읽기 기록 중 빠진 것만 넣어요. 이미 있는 기록은 그대로 둬요. 평점과 메모는 복구되지 않아요.</p>
-      <label class="fileLbl">파일 고르기<input type="file" accept=".json,application/json" id="restoreFile"></label>
-      <p class="msg" id="restoreMsg"></p></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 집중듣기 목록 가져오기</h2>
+      <p class="mini" style="margin:0 0 10px">엑셀의 집중듣기 목록을 책나무(영어책)에 등록하고, 집듣날짜별로 일일기록의 집중듣기에 넣어요. 같은 책은 하나로 합치고, 같은 날 같은 책이 이미 있으면 다시 넣지 않아요.</p>
+      <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="lsXls"></label>
+      <p class="msg" id="lsXlsMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
@@ -3718,13 +3802,13 @@ $('v-settings').addEventListener('change', async e => {
   input.disabled = false; input.value = '';
 });
 $('v-settings').addEventListener('change', async e => {
-  if (e.target.id !== 'restoreFile') return;
-  const input = e.target, msg = $('restoreMsg');
+  if (e.target.id !== 'lsXls') return;
+  const input = e.target, msg = $('lsXlsMsg');
   const file = input.files?.[0];
   if (!file) return;
   input.disabled = true;
-  try { await restoreEnglishFromHistory(file, msg); }
-  catch (err) { msg.textContent = '복구하지 못했어요: ' + err.message; }
+  try { await importListenBooks(file, msg); }
+  catch (err) { msg.textContent = '가져오지 못했어요: ' + err.message; }
   input.disabled = false; input.value = '';
 });
 /* ---------- 키보드 ---------- */
