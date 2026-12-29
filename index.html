@@ -2003,9 +2003,10 @@ function unitCard(cat, u, idx){
     </div>`;
   }
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
+  const mk = u.items.map(x => markOf(cat, x.id, idx));
   return `<div class="bkS" data-series="${esc(u.name)}" role="button" tabindex="0">
     <div class="coverWrap"><div class="stk">${[0,1,2].map(i => { const c = covers[i]; return c ? `<div class="stkL" style="left:${3 + (2-i)*12}%;top:${3 + (2-i)*8}%;z-index:${3-i}" data-cov="${esc(c.cover||'')}"></div>` : ''; }).join('')}</div><span class="serCount">${rd}/${n}</span></div>
-    <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>${rd === n ? '<span class="doneMark" aria-label="시리즈 완독">✓</span>' : ''}
+    <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>${mk.every(m => m === 'read') ? '<span class="doneMark" aria-label="시리즈 완독">✓</span>' : mk.every(Boolean) ? '<span class="doneMark listen" aria-label="시리즈 집중듣기 완료">♪</span>' : ''}
   </div>`;
 }
 
@@ -3680,7 +3681,7 @@ async function importListenBooks(file, msg){
     bookOf.set(gk, it);
   }
   if (!await saveItemsBulk('ebook', toCreate)) return;
-  // ② 일일기록: 집듣날짜별로 집중듣기(f) 칸에 넣어요.
+  // ② 일일기록: 읽은날짜별로 한글책읽기(k) 칸에 넣어요.
   const byDate = new Map();
   for (const r of rows) {
     const it = bookOf.get(looseT(r.title)); if (!it) continue;
@@ -3725,6 +3726,106 @@ async function importListenBooks(file, msg){
   msg.textContent = summary;
   alert(summary);
 }
+/* ---------- 읽은 한글책 목록(엑셀) 가져오기 ---------- */
+function parseKorBooks(buf){
+  const X = window.XLSX;
+  const wb = X.read(buf, { type: 'array' });
+  const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  const out = []; let skipped = 0;
+  for (const r of rows) {
+    const raw = String(r['책제목'] ?? '').trim();
+    const m = raw.match(/^\[([^\]]*)\]\s*/);
+    const title = (m ? raw.slice(m[0].length) : raw).trim();
+    const date = String(r['읽은날짜'] ?? '').trim().slice(0, 10);
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skipped++; continue; }
+    out.push({
+      title, date,
+      stage: m ? m[1].trim() : '',
+      author: String(r['작가(글)'] ?? '').trim(),
+      series: String(r['시리즈'] ?? '').trim(),
+      home: String(r['우리집책장'] ?? '').trim().toUpperCase() === 'O',
+      sc: READ_RATE_MAP[String(r['평가'] ?? '').trim()] || 0,
+      ...parseListenPages(r['쪽수']),
+    });
+  }
+  return { out, skipped };
+}
+
+async function importKorBooks(file, msg){
+  await loadXlsx();
+  const { out: rows, skipped } = parseKorBooks(await file.arrayBuffer());
+  if (!rows.length) { msg.textContent = '가져올 한글책 기록이 없어요. 책제목과 읽은날짜 칸을 확인해 주세요.'; return; }
+  // ① 책 등록: 같은 책은 하나로 묶고, 책나무에 있으면 빈 칸만 채워요.
+  const groups = new Map();
+  for (const r of rows) { const k = looseT(r.title); if (!groups.has(k)) groups.set(k, r); }
+  let created = 0, existed = 0; const toCreate = [], bookOf = new Map();
+  msg.textContent = `책 ${groups.size}권을 등록하는 중이에요…`;
+  for (const [gk, g] of groups) {
+    let it = findDup('kbook', null, g.title, g.author);
+    if (it) {
+      existed++;
+      const patch = {};
+      if (!it.stage && g.stage) patch.stage = g.stage;
+      if (!it.author && g.author) patch.author = g.author;
+      if (!it.series && g.series) patch.series = g.series;
+      if (!Number(it.pages) && g.tot) patch.pages = g.tot;
+      if (g.home && !it.home) patch.home = true;
+      if (Object.keys(patch).length) await saveItem('kbook', { ...it, ...patch });
+      it = items.kbook[it.id];
+    } else {
+      it = { id: uid(), isbn: '', stage: g.stage, title: g.title, author: g.author, pages: g.tot || 0, series: g.series, memo: '', cover: '', score: 0, created: Date.now(), home: g.home };
+      items.kbook ||= {}; items.kbook[it.id] = it;   // 바로 목록에 넣어, 같은 실행 안에서 중복으로 만들지 않아요
+      toCreate.push(it); created++;
+    }
+    bookOf.set(gk, it);
+  }
+  if (!await saveItemsBulk('kbook', toCreate)) return;
+  // ② 일일기록: 읽은날짜별로 한글책읽기(k) 칸에 넣어요.
+  const byDate = new Map();
+  for (const r of rows) {
+    const it = bookOf.get(looseT(r.title)); if (!it) continue;
+    const ref = `kbook:${it.id}`;
+    if (!byDate.has(r.date)) byDate.set(r.date, new Map());
+    const m = byDate.get(r.date);
+    const cur = m.get(ref);
+    if (cur) { cur.cnt = (cur.cnt || 1) + 1; continue; }
+    m.set(ref, { ref, title: it.title, s: r.tot && r.pg >= r.tot ? 'done' : 'reading', pf: r.pf, pg: r.pg, tot: r.tot, sc: r.sc });
+  }
+  let added = 0, dupSkip = 0;
+  const dates = [...byDate.keys()].sort();
+  for (let i = 0; i < dates.length; i++) {
+    const ds = dates[i];
+    msg.textContent = `일일기록에 넣는 중… ${i + 1}/${dates.length}일`;
+    const old = rec(ds);
+    const next = [...((old.mat || {}).k || [])];
+    const have = new Set(next.map(x => x.ref));
+    let changed = false;
+    for (const [ref, e] of byDate.get(ds)) {
+      if (have.has(ref)) { dupSkip++; continue; }
+      next.push({ id: uid(), ...e, memo: '', cov: '' });
+      changed = true; added++;
+    }
+    if (changed && !await saveDay(ds, { mat: { ...(old.mat || {}), k: next } })) return;
+  }
+  // ③ ISBN과 표지를 온라인에서 찾아 채워요 (ISBN이 없는 책만)
+  const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
+  let filled = 0, covers = 0, many = 0, none = 0, done = 0;
+  await runPool(todo, 4, async it => {
+    const r = await findEdition(it);
+    done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
+    if (!r.isbn) { if (r.many) many++; else none++; return; }
+    const b = await lookupBook(r.isbn).catch(() => ({}));
+    const cur = items.kbook[it.id] || it;
+    const next = { ...cur, isbn: r.isbn, cover: b.cover || cur.cover || '', pages: Number(cur.pages) || b.pages || 0, author: cur.author || b.author || '' };
+    if (b.cover) covers++;
+    filled++;
+    await saveItem('kbook', next);
+  });
+  const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 한글책읽기 기록 ${added}건을 일일기록에 넣었어요(이미 있던 기록 ${dupSkip}건은 건너뜀) · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜나 제목이 없어 건너뜀 ${skipped}줄` : '');
+  msg.textContent = summary;
+  alert(summary);
+}
+
 /* ---------- 백업 파일 받기 (기록을 JSON 한 파일로) ---------- */
 // 사진(표지·자료 사진)은 포함하지 않아요. 국립중앙도서관 인증키는 보안상 빼요.
 async function downloadBackup(msg){
@@ -3784,6 +3885,10 @@ function renderSettings(){
       <p class="mini" style="margin:0 0 10px">엑셀의 집중듣기 목록을 책나무(영어책)에 등록하고, 집듣날짜별로 일일기록의 집중듣기에 넣어요. 같은 책은 하나로 합치고, 같은 날 같은 책이 이미 있으면 다시 넣지 않아요.</p>
       <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="lsXls"></label>
       <p class="msg" id="lsXlsMsg"></p></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 한글책 목록 가져오기</h2>
+      <p class="mini" style="margin:0 0 10px">엑셀의 읽은 한글책을 책나무(한글책)에 등록하고, 읽은날짜별로 일일기록의 한글책읽기 칸에 넣어요. 같은 책은 하나로 합치고, 같은 날 같은 책이 이미 있으면 다시 넣지 않아요.</p>
+      <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="korXls"></label>
+      <p class="msg" id="korXlsMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
@@ -3808,6 +3913,16 @@ $('v-settings').addEventListener('change', async e => {
   if (!file) return;
   input.disabled = true;
   try { await importListenBooks(file, msg); }
+  catch (err) { msg.textContent = '가져오지 못했어요: ' + err.message; }
+  input.disabled = false; input.value = '';
+});
+$('v-settings').addEventListener('change', async e => {
+  if (e.target.id !== 'korXls') return;
+  const input = e.target, msg = $('korXlsMsg');
+  const file = input.files?.[0];
+  if (!file) return;
+  input.disabled = true;
+  try { await importKorBooks(file, msg); }
   catch (err) { msg.textContent = '가져오지 못했어요: ' + err.message; }
   input.disabled = false; input.value = '';
 });
