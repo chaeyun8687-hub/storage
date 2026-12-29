@@ -90,6 +90,7 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dayInfo h2{margin:0 0 8px;font-size:19px}
 .calHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .calNav{display:inline-flex;align-items:center;gap:4px}
+.stopBtn{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--ink);background:#fff}
 .calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
 .calGrid .dow{font-size:12px;color:var(--mute);padding:4px 0}
 .calD{min-height:38px;padding:0;border:0;background:none;border-radius:50%;position:relative}
@@ -942,8 +943,9 @@ const sameTitle = (a, b) => {
   return ta === tb;
 };
 function findDup(cat, isbn, title, author){
-  // ISBN이 같거나, 제목이 같고 글쓴이도 맞으면 같은 책으로 봐요.
-  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn) || (title && sameTitle(x.title, title) && sameAuthor(x.author, author)));
+  // ISBN이 같으면 같은 책으로 봐요. 다만 제목을 함께 알고 있을 때는 제목도 같아야 해요 (잘못 붙은 ISBN으로 다른 권이 막히지 않게).
+  // 제목이 같고 글쓴이도 맞으면 같은 책으로 봐요.
+  return Object.values(items[cat] || {}).find(x => (isbn && x.isbn === isbn && (!title || !x.title || sameTitle(x.title, title))) || (title && sameTitle(x.title, title) && sameAuthor(x.author, author)));
 }
 function showDupPopup(cat, dup, note){
   openModal(`
@@ -1305,18 +1307,20 @@ function recentEntries(cat, pred, limit, onlyK){
   return out;
 }
 // 자료 추가 창 아래에 보여 줄 것: 흘려듣기는 최근 본 영상, 책·수학은 읽는 중·진행중 자료
+function isStopped(ref){ const [c, id] = String(ref || '').split(':'); return !!items[c]?.[id]?.stopped; }
 function extrasHtml(cat, k){
   const coverOf = en => { const it = items[en.ref.split(':')[0]]?.[en.ref.split(':')[1]]; return it?.cover || en.cov || ''; };
-  const card = (en, label, withCover) => { const c = withCover ? coverOf(en) : ''; return `<button type="button" class="xBtn" data-add="${esc(en.ref)}" data-t="${esc(en.title||'')}">${c ? `<span class="xThumb" data-cov="${esc(c)}"></span>` : ''}<span>${esc(en.title||'')}</span>${label ? ` <span class="mini">${label}</span>` : ''}</button>`; };
+  const card = (en, label, withCover, stop) => { const c = withCover ? coverOf(en) : ''; return `<button type="button" class="xBtn" data-add="${esc(en.ref)}" data-t="${esc(en.title||'')}">${c ? `<span class="xThumb" data-cov="${esc(c)}"></span>` : ''}<span>${esc(en.title||'')}</span>${label ? ` <span class="mini">${label}</span>` : ''}${stop ? `<span class="stopBtn" data-stop="${esc(en.ref)}">중지</span>` : ''}</button>`; };
   if (cat === 'videos') {
     const rec = recentEntries(cat, () => true, 3);
     return rec.length ? `<h4 class="xTitle">최근 본 영상</h4><div class="xRow xLine">${rec.map(en => card(en, '', true)).join('')}</div>` : '';
   }
   // 이 과목(k)에서 진행 중인 자료만 보여요. 집중듣기는 '집듣 중', 책은 '읽는 중', 수학은 '진행중'
-  const isNow = k === 'm' ? en => en.s === 'ing' : en => en.s === 'reading';
+  // 중지한 책은 읽는 중 목록에서 빠져요 (책 상세에서 다시 재개할 수 있어요)
+  const isNow = k === 'm' ? en => en.s === 'ing' : en => en.s === 'reading' && !isStopped(en.ref);
   const label = k === 'm' ? '진행중' : k === 'f' ? '집듣 중' : '읽는 중';
   const now = recentEntries(cat, isNow, 20, k);
-  return now.length ? `<div class="xRow">${now.map(en => card(en, label, false)).join('')}</div>` : '';
+  return now.length ? `<div class="xRow">${now.map(en => card(en, label, false, k !== 'm')).join('')}</div>` : '';
 }
 function openMaterialPicker(ds, k){
   const cat = SRC[k], label = DAY_S.find(([x]) => x === k)[1];
@@ -1347,6 +1351,12 @@ function openMaterialPicker(ds, k){
   $('mExtra').innerHTML = extrasHtml(cat, k);
   hydrateCovers($('mExtra'));
   $('mExtra').onclick = async e => {
+    const st = e.target.closest('[data-stop]');
+    if (st) {   // 읽는 중인 책을 중지해요 (추가는 하지 않아요)
+      const [c, id] = st.dataset.stop.split(':'), it = items[c]?.[id];
+      if (it && await saveItem(c, { ...it, stopped: true })) { $('mExtra').innerHTML = extrasHtml(cat, k); hydrateCovers($('mExtra')); }
+      return;
+    }
     const b = e.target.closest('[data-add]'); if (!b) return;
     await addEntry(ds, k, { ref: b.dataset.add, title: items[b.dataset.add.split(':')[0]]?.[b.dataset.add.split(':')[1]]?.title || b.dataset.t });
     closeModal(); renderDay();
@@ -2242,7 +2252,7 @@ function openItemDetail(cat, id, back){
         <span class="tag">${esc(it.stage||'-')}</span>${it.home ? HOME_ICON : ''}
         ${it.author ? `<p class="mini" style="margin:6px 0 0">${esc(it.author)}</p>` : ''}
         ${it.memo ? `<p class="mini" style="white-space:pre-wrap;margin:6px 0 0">${esc(it.memo)}</p>` : ''}
-        <div class="row" style="margin-top:10px"><button class="sm" id="dEdit">수정</button><button class="sm" id="dDel">삭제</button></div>
+        <div class="row" style="margin-top:10px"><button class="sm" id="dEdit">수정</button><button class="sm" id="dDel">삭제</button>${cat === 'kbook' || cat === 'ebook' ? `<button class="sm" id="dStop">${it.stopped ? '읽기 재개' : '읽기 중지'}</button>` : ''}</div>
       </div>
     </div>
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><h3 class="sub" style="margin:0">${isVid ? '본 날짜' : '읽은 날짜'} · 일일기록 연동</h3>${cntSum && !isVid ? `<span class="mini" style="color:var(--ink)">${cntSum}</span>` : ''}</div>
@@ -2252,6 +2262,7 @@ function openItemDetail(cat, id, back){
   if (back) $('mBack').onclick = back;
   // 시리즈에서 들어온 경우(back 있음) 저장 후 시리즈 목록으로 돌아가요
   $('dEdit').onclick = () => openItemForm(cat, it, null, back ? nid => back(nid) : null);
+  if ($('dStop')) $('dStop').onclick = async () => { if (await saveItem(cat, { ...it, stopped: !it.stopped })) openItemDetail(cat, id, back); };
   $('dDel').onclick = async () => {
     if (!confirm('이 항목을 삭제할까요? (일일기록의 기록은 남아요)')) return;
     // 시리즈에서 들어온 경우 삭제 후 시리즈 도서목록으로 돌아가요
