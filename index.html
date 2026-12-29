@@ -1072,8 +1072,8 @@ function dayViewHtml(ds, d, onlyK = ''){
       const it = en.ref ? (items[en.ref.split(':')[0]] || {})[en.ref.split(':')[1]] : null;
       const stg = it?.stage || en.stg || '';
       const cov = it?.cover || en.cov || '';
-      // 한 번에 다 읽은 책은 쪽수를 보이지 않아요. 읽는 중이거나, 나눠서 읽은 책(시작 쪽이 2쪽 이상)만 보여요.
-      const pg = (en.s !== 'done' || Number(en.pf) > 1) && pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
+      // 읽는 중인 책만 쪽수를 보여요. 다 읽은 책은 쪽수를 보이지 않아요.
+      const pg = en.s !== 'done' && pagesRange(en, ds) ? `<span class="mini">${pagesRange(en, ds)}${Number(en.tot) > 0 ? ' (전체 ' + Number(en.tot) + '쪽)' : ''}</span>` : '';
       const reading = k === 'm' ? ` <span class="mini">(${en.s === 'done' ? '완북' : en.s === 'ing' ? '진행중' : '시작'})</span>`
         : STATUS_KEYS.includes(k) && en.s !== 'done' ? ' <span class="mini">(읽는 중)</span>' : '';
       const rate = en.sc ? ` <span class="scBadge">${en.sc}점</span>` : '';
