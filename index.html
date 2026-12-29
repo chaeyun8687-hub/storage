@@ -3360,14 +3360,15 @@ $('v-settings').addEventListener('click', async e => {
     btn.disabled = true;
     let checked = 0;
     const results = await runPool(todo, 4, async ([cat, it]) => {
-      const r = await findEdition(it);
+      const r = await findEditionLoose(it);
       checked++; msg.textContent = `찾는 중… ${checked}/${todo.length}`;
+      if (r.isbn && !r.cover && !it.cover) { const b = await lookupBook(r.isbn).catch(() => ({})); if (b.cover) r.cover = b.cover; }
       return [cat, it, r];
     });
     let n = 0;
     const manyList = [], noneList = [];
     for (const [cat, it, r] of results) {
-      if (r.isbn) { if (await saveItem(cat, { ...it, isbn: r.isbn })) n++; }
+      if (r.isbn) { if (await saveItem(cat, { ...it, isbn: r.isbn, cover: it.cover || r.cover || '' })) n++; }
       else if (r.many) manyList.push(it); else noneList.push(it);
     }
     btn.disabled = false;
@@ -3412,6 +3413,14 @@ $('v-settings').addEventListener('click', async e => {
     $('dupList').innerHTML = `<p class="mini" style="margin:0 0 6px">중복 의심 ${groups.length}묶음 (합치지는 않아요. 책을 눌러 확인하고 하나만 남겨 주세요.)</p>` + (groups.length
       ? groups.map(g => `<div class="mini" style="margin:8px 0 2px">${esc(CATS[g[0].cat])}</div>` + g.map(x => `<button class="sm" data-nop="${esc(x.cat + ':' + x.id)}" style="margin:2px 4px 2px 0">${esc(x.stage || '-')} · ${esc(x.title || '')}${x.author ? ' · ' + esc(x.author) : ''}${x.isbn ? '' : ' (ISBN 없음)'}</button>`).join('<br>')).join('')
       : '<p class="mini">중복 의심 도서가 없어요.</p>');
+    return;
+  }
+  if (e.target.id === 'coverFindBtn') { await findMissingCovers(); return; }
+  if (e.target.id === 'coverListBtn') { renderNoCover(); return; }
+  const co = e.target.closest('[data-cov-open]');
+  if (co) {
+    const [c, id] = co.dataset.covOpen.split(':');
+    if (items[c]?.[id]) openItemForm(c, items[c][id], null, () => renderNoCover());
     return;
   }
   if (e.target.id === 'nopBtn') {
@@ -3484,12 +3493,23 @@ async function olLookup(it){
     return { title: x.title || '', author: (x.author_name || [])[0] || '', isbn: normIsbn(raw), pages: x.number_of_pages_median || 0 };
   });
 }
-// 한 권의 ISBN을 찾아요. 같은 제목·글쓴이의 판본이 하나면 채우고, 여러 개면 쪽수가 같은 판본이 하나일 때만 채워요.
+// 검색용 제목: [단계], #번호, 부제(: 뒤), 괄호, 끝의 권수를 빼요. 예: "[J3] 챗! 걸 시즌2 1: 미래에서 온 명령" → "챗! 걸 시즌2"
+const searchTitleOf = t => {
+  const v = String(t || '').replace(/^\s*\[[^\]]*\]\s*/, '').replace(/#\s*\d+/g, ' ').split(/[:：]/)[0].replace(/\([^)]*\)/g, ' ').replace(/\s+\d+\s*$/, '').replace(/\s+/g, ' ').trim();
+  return v || String(t || '').trim();
+};
+// 한 권의 ISBN을 찾아요. 한글 책은 국립중앙도서관을 먼저 봐요.
+// 같은 제목·글쓴이의 판본이 하나면 채우고, 여러 개면 쪽수가 같은 판본이 하나일 때만 채워요. 그 밖에는 후보(ids)를 돌려줘요.
 async function findEdition(it){
   try {
-    let res = await gbLookup(it);
-    if (!res.length) res = await olLookup(it);
-    if (!res.length) res = await searchNlOnly(it.title).catch(() => []);
+    const q = { ...it, title: searchTitleOf(it.title) };
+    const isKo = /[가-힣]/.test(q.title);
+    let res = [];
+    if (isKo) res = await searchNlOnly(q.title).catch(() => []);
+    if (!res.length) res = await gbLookup(q).catch(() => []);
+    if (!res.length) res = await olLookup(q).catch(() => []);
+    if (!res.length && !isKo) res = await searchNlOnly(q.title).catch(() => []);
+    if (!res.length && q.author) res = await searchNlOnly(`${q.title} ${cleanAuthor(q.author)}`).catch(() => []);
     const bt = baseT(it.title), ta = looseT(cleanAuthor(it.author));
     const hits = res.filter(r => r.isbn && baseT(r.title) === bt && (!ta || !looseT(r.author) || looseT(r.author).includes(ta) || ta.includes(looseT(r.author))));
     const ids = [...new Set(hits.map(r => r.isbn))];
@@ -3498,8 +3518,20 @@ async function findEdition(it){
     const p = Number(it.pages) || 0;
     const same = p ? [...new Set(hits.filter(r => r.pages && Math.abs(r.pages - p) <= 2).map(r => r.isbn))] : [];
     if (same.length === 1) return { isbn: same[0] };
-    return { many: true };
+    return { many: true, ids };
   } catch (e) { return { none: true }; }
+}
+// 판본이 여러 개거나 못 찾은 책도, 표지가 실제로 있는 판본을 골라 채워요.
+async function findEditionLoose(it){
+  const r = await findEdition( it );
+  if (r.isbn) return r;
+  if (r.many && r.ids) {
+    for (const id of r.ids.slice(0, 4)) {
+      const b = await lookupBook(id).catch(() => ({}));
+      if (b.cover) return { isbn: id, cover: b.cover, loose: true };
+    }
+  }
+  return r;
 }
 // 항목을 n개씩 동시에 처리하고, 결과를 원래 순서대로 돌려줘요.
 async function runPool(arr, n, fn){
@@ -3601,7 +3633,7 @@ async function importReadBooks(file, msg){
   const todo = [...new Set(bookOf)].filter(it => !it.isbn);
   let filled = 0, covers = 0, many = 0, none = 0, done = 0;
   await runPool(todo, 4, async it => {
-    const r = await findEdition(it);
+    const r = await findEditionLoose(it);
     done++; msg.textContent = `② ISBN·표지 찾는 중… ${done}/${todo.length}`;
     if (!r.isbn) { if (r.many) many++; else none++; return; }
     const b = await lookupBook(r.isbn).catch(() => ({}));
@@ -3712,7 +3744,7 @@ async function importListenBooks(file, msg){
   const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
   let filled = 0, covers = 0, many = 0, none = 0, done = 0;
   await runPool(todo, 4, async it => {
-    const r = await findEdition(it);
+    const r = await findEditionLoose(it);
     done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
     if (!r.isbn) { if (r.many) many++; else none++; return; }
     const b = await lookupBook(r.isbn).catch(() => ({}));
@@ -3817,7 +3849,7 @@ async function importKorBooks(file, msg){
   const todo = [...new Set(bookOf.values())].filter(it => !it.isbn);
   let filled = 0, covers = 0, many = 0, none = 0, done = 0;
   await runPool(todo, 4, async it => {
-    const r = await findEdition(it);
+    const r = await findEditionLoose(it);
     done++; msg.textContent = `③ ISBN·표지 찾는 중… ${done}/${todo.length}`;
     if (!r.isbn) { if (r.many) many++; else none++; return; }
     const b = await lookupBook(r.isbn).catch(() => ({}));
@@ -3830,6 +3862,39 @@ async function importKorBooks(file, msg){
   const summary = `완료됐어요! 책 새로 등록 ${created}권, 이미 있던 책 ${existed}권 · 한글책읽기 기록 ${added}건을 일일기록에 넣었어요(이미 있던 기록 ${dupSkip}건은 건너뜀, 쪽수를 채운 기록 ${fixed}건) · ISBN 채움 ${filled}권(표지 ${covers}권), 판본 여러 개 ${many}권, 못 찾음 ${none}권` + (skipped ? ` · 날짜나 제목이 없어 건너뜀 ${skipped}줄` : '');
   msg.textContent = summary;
   alert(summary);
+}
+
+/* ---------- 표지 없는 책 찾기 ---------- */
+function renderNoCover(){
+  const list = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !x.cover).map(x => ({ ...x, cat })))
+    .sort((a, b) => a.cat.localeCompare(b.cat) || String(a.stage || '').localeCompare(String(b.stage || ''), 'ko') || String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+  $('coverList').innerHTML = `<p class="mini" style="margin:0 0 6px">${list.length}권 · 눌러서 표지 사진을 붙여넣을 수 있어요</p>` + (list.length
+    ? `<div class="tbl"><table><thead><tr><th>구분</th><th>단계</th><th style="text-align:left">제목</th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(CATS[x.cat])}</td><td>${esc(x.stage || '-')}</td><td style="text-align:left;white-space:normal"><button class="sm" data-cov-open="${esc(x.cat + ':' + x.id)}">${esc(x.title || '')}</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="mini">표지가 없는 책이 없어요.</p>');
+}
+async function findMissingCovers(){
+  const msg = $('coverMsg'), btn = $('coverFindBtn');
+  const todo = ['kbook','ebook'].flatMap(cat => Object.values(items[cat] || {}).filter(x => !x.cover && x.title).map(x => [cat, x]));
+  if (!todo.length) { msg.textContent = '표지가 없는 책이 없어요.'; return; }
+  if (!confirm(`표지가 없는 책 ${todo.length}권을 온라인에서 찾아볼까요? 찾은 표지만 채우고, 나머지는 그대로 둬요.`)) return;
+  btn.disabled = true;
+  let checked = 0, filled = 0;
+  await runPool(todo, 4, async ([cat, it]) => {
+    let isbn = it.isbn || '', cover = '';
+    if (isbn) { const b = await lookupBook(isbn).catch(() => ({})); cover = b.cover || ''; }
+    if (!cover) {
+      const r = await findEditionLoose(it);
+      if (r.isbn) {
+        isbn = r.isbn; cover = r.cover || '';
+        if (!cover) { const b = await lookupBook(isbn).catch(() => ({})); cover = b.cover || ''; }
+      }
+    }
+    checked++; msg.textContent = `찾는 중… ${checked}/${todo.length}`;
+    if (cover) { filled++; await saveItem(cat, { ...(items[cat][it.id] || it), isbn, cover }); }
+  });
+  btn.disabled = false;
+  msg.textContent = `표지 ${filled}권을 채웠어요. 나머지 ${todo.length - filled}권은 목록에서 눌러 표지 사진을 붙여넣어 주세요.`;
+  renderNoCover();
 }
 
 /* ---------- 백업 파일 받기 (기록을 JSON 한 파일로) ---------- */
@@ -3878,11 +3943,17 @@ function renderSettings(){
       <p class="msg" id="dupMsg"></p>
       <div id="dupList" style="margin-top:10px"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">ISBN 빈 책을 온라인에서 채우기</h2>
-      <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목이 똑같고 글쓴이도 맞는 책이 하나의 ISBN으로만 나올 때만 채우고, 판본이 여러 개거나 못 찾은 책은 그대로 둬요. 채우기 전에 몇 권인지 먼저 알려 드려요.</p>
+      <p class="mini" style="margin:0 0 10px">ISBN이 없는 책을 제목으로 온라인에서 찾아요. 제목과 글쓴이가 맞는 판본을 찾아 ISBN과 표지를 채워요. 판본이 여러 개면 표지가 있는 판본을 골라요. 못 찾은 책은 그대로 둬요. 한글 책은 국립중앙도서관을 먼저 찾아요.</p>
       <button class="sm" id="isbnFillBtn">빈 ISBN 채우기</button>
       <button class="sm" id="isbnFixBtn">ISBN 형식 정리하기</button>
       <p class="msg" id="isbnFillMsg"></p>
       <div id="isbnFillList"></div></div>
+    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">표지 없는 한글책·영어책</h2>
+      <p class="mini" style="margin:0 0 10px">표지가 없는 책을 온라인에서 다시 찾아 채워요. 찾지 못한 책은 목록에서 눌러 표지 사진을 붙여넣어 주세요.</p>
+      <button class="sm" id="coverFindBtn">표지 다시 찾기</button>
+      <button class="sm" id="coverListBtn">표지 없는 책 목록</button>
+      <p class="msg" id="coverMsg"></p>
+      <div id="coverList" style="margin-top:10px"></div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 영어책 목록 가져오기</h2>
       <p class="mini" style="margin:0 0 10px">엑셀의 읽은 영어책을 책나무에 등록해요. 이미 있는 책은 다시 만들지 않아요. 등록할 때 ISBN과 표지를 온라인에서 찾아 함께 채워요. 일일기록에는 넣지 않아요.</p>
       <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="bkXls"></label>
