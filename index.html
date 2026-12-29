@@ -1191,7 +1191,7 @@ async function patchFromForm(ds, fn){
 }
 async function saveForm(){
   const ds = iso(cur);
-  if (await saveDay(ds, collectDay())) { renderDay(); flashSaved(); }
+  if (await saveDay(ds, collectDay())) { sessionStorage.setItem('flashSaved', '1'); location.reload(); }
 }
 function flashSaved(){
   const btn = $('dSave'); if (!btn) return;
@@ -2244,6 +2244,11 @@ function openItemDetail(cat, id, back){
   for (const h of hist) if (h.s === 'done') doneCnt[h.k] = (doneCnt[h.k] || 0) + (Number(h.cnt) || 1);
   const cntSum = [...new Set(hist.map(h => h.k))].map(k => `${DAY_S.find(([x]) => x === k)[1]} 총${doneCnt[k] || 0}회`).join(' / ');
   const stars = v => v ? '★'.repeat(v) + '☆'.repeat(5 - v) : '-';
+  // 과목별 탭: 기록이 있는 과목만 탭으로 보여 줘요 (예: 영어책읽기 / 집중듣기)
+  const kinds = [...new Set(hist.map(h => h.k))];
+  let hk = kinds[0];
+  const tabsOf = () => kinds.length > 1 ? kinds.map(k => `<button type="button" class="sm" data-htab="${k}" style="${k === hk ? 'background:var(--pink);color:#fff;border-color:var(--pink)' : ''}">${DAY_S.find(([x]) => x === k)[1]} ${hist.filter(h => h.k === k).length}</button>`).join('') : '';
+  const rowsOf = list => list.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${list.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h, h.ds) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>';
   openModal(`
     <div class="row"><h3 class="grow">${esc(it.title||'')}</h3>${back ? '<button class="sm" id="mBack">돌아가기</button>' : ''}<button class="sm" id="mClose">닫기</button></div>
     <div class="detailTop">
@@ -2256,8 +2261,14 @@ function openItemDetail(cat, id, back){
       </div>
     </div>
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><h3 class="sub" style="margin:0">${isVid ? '본 날짜' : '읽은 날짜'} · 일일기록 연동</h3>${cntSum && !isVid ? `<span class="mini" style="color:var(--ink)">${cntSum}</span>` : ''}</div>
-    ${hist.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${hist.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h, h.ds) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>'}`);
+    <div class="row" id="hTabs" style="gap:6px">${tabsOf()}</div><div id="hBox">${rowsOf(hist.filter(h => h.k === hk))}</div>`);
   hydrateCovers($('mbox'));
+  $('hTabs').onclick = e => {
+    const b = e.target.closest('[data-htab]'); if (!b) return;
+    hk = b.dataset.htab;
+    $('hTabs').innerHTML = tabsOf();
+    $('hBox').innerHTML = rowsOf(hist.filter(h => h.k === hk));
+  };
   $('mClose').onclick = closeModal;
   if (back) $('mBack').onclick = back;
   // 시리즈에서 들어온 경우(back 있음) 저장 후 시리즈 목록으로 돌아가요
@@ -4055,6 +4066,9 @@ $('v-settings').addEventListener('change', async e => {
 });
 /* ---------- 키보드 ---------- */
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+
+/* ---------- 입력 후 새로고침: 저장 문구를 다시 보여 줘요 ---------- */
+if (sessionStorage.getItem('flashSaved')) { sessionStorage.removeItem('flashSaved'); setTimeout(() => toast('일일기록을 저장했어요 ✓'), 800); }
 
 /* ---------- 서비스 워커 (설치용, 앱 파일 캐시) ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
