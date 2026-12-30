@@ -1314,13 +1314,21 @@ function startStatus(k, ref){
   if (ref) { const [cat, id] = ref.split(':'); if (itemHistory(cat, id).some(x => (x.pg || 0) > 0 && x.s !== 'done')) return 'reading'; }
   return 'done';
 }
+// 같은 책이 이미 있으면 새 줄 대신 횟수만 올려요 (예: 2회)
+function bumpOrAdd(list, ent){
+  const i = ent.ref ? list.findIndex(en => en.ref === ent.ref) : -1;
+  if (i < 0) return [...list, ent];
+  const out = [...list];
+  out[i] = { ...out[i], cnt: (Number(out[i].cnt) || 1) + 1 };
+  return out;
+}
 async function addEntry(ds, k, ent){
   // 같은 자료를 예전에 기록했다면 가장 최근 평점을 그대로 가져와요.
   let sc = 0;
   if (ent.ref) { const [cat, id] = ent.ref.split(':'); const last = itemHistory(cat, id).find(x => x.sc); if (last) sc = last.sc; }
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: startStatus(k, ent.ref), pg: 0, tot: 0, sc, memo: '' }] };
+    r.mat = { ...(r.mat||{}), [k]: bumpOrAdd(list, { id: uid(), ref: ent.ref || '', title: ent.title || '', s: startStatus(k, ent.ref), pg: 0, tot: 0, sc, memo: '' }) };
     return r;
   });
 }
@@ -1333,7 +1341,7 @@ async function addEntries(ds, k, ents){
   });
   return patchFromForm(ds, r => {
     const list = (r.mat||{})[k] || [];
-    r.mat = { ...(r.mat||{}), [k]: [...list, ...withSc] };
+    r.mat = { ...(r.mat||{}), [k]: withSc.reduce((acc, ent) => bumpOrAdd(acc, ent), list) };
     return r;
   });
 }
@@ -1398,7 +1406,7 @@ function openMaterialPicker(ds, k){
       <div class="pick" id="mKwList"></div>
     </div>` : ''}
     <input id="mQ" placeholder="${SRC_NAME[cat]} 목록에서 찾기">
-    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'disabled class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}${cat === 'videos' && (x.alias || x.memo) ? `<span hidden> ${esc(x.alias||'')} ${esc(x.memo||'')}</span>` : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
+    <div class="pick" id="mList">${list.map(x => { const used = usedRefs.has(cat + ':' + x.id); return `<button data-pick="${esc(x.id)}" hidden ${used ? 'class="used"' : ''}>[${esc(x.stage||'-')}] ${esc(x.title||'')}${used ? ' <span class="mini">· 이미 입력됨</span>' : ''}${cat === 'videos' && (x.alias || x.memo) ? `<span hidden> ${esc(x.alias||'')} ${esc(x.memo||'')}</span>` : ''}</button>`; }).join('') || '<p class="mini">목록이 비어 있어요. 바코드나 직접 입력으로 추가해 주세요.</p>'}</div>
     <div id="mExtra" class="xBox"></div>
     <div class="row"><button class="primary" id="mAddSel" disabled>선택한 0권 추가</button><span class="mini">여러 권을 누른 뒤 한 번에 추가해요</span></div>
     <div class="row"><input id="mFree" placeholder="목록에 없으면 제목을 직접 입력"><button id="mFreeOk">추가</button></div>
@@ -1449,7 +1457,6 @@ function openMaterialPicker(ds, k){
   };
   $('mFree').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('mFreeOk').click(); } });
   if (canBarcode) $('mBar').onclick = () => openBarcodeAdd(cat, async (id) => {
-    if (usedRefs.has(cat + ':' + id)) { closeModal(); toast('이미 이 칸에 입력된 책이에요.'); return; }
     const it = items[cat]?.[id];
     await addEntry(ds, k, { ref: cat + ':' + id, title: it?.title || '' }); closeModal(); renderDay();
   }, { reuse: true });
@@ -1464,7 +1471,7 @@ function openMaterialPicker(ds, k){
         const dupOf = r => findDup(cat, r.isbn, r.title, r.author);
         // 책나무에 이미 있는 책을 맨 위에 보여 줘요
         results.sort((x, y) => !!dupOf(y) - !!dupOf(x));
-        $('mKwList').innerHTML = results.map((r,i) => { const d = dupOf(r), used = d && usedRefs.has(cat + ':' + d.id); return `<button data-nl="${i}" ${used ? 'disabled class="used"' : ''}>${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}${used ? ' · 입력됨' : d ? ' · 책나무에 있음' : ''}</span></button>`; }).join('');
+        $('mKwList').innerHTML = results.map((r,i) => { const d = dupOf(r), used = d && usedRefs.has(cat + ':' + d.id); return `<button data-nl="${i}" ${used ? 'class="used"' : ''}>${thumbOf(r)}${esc(r.title)} <span class="mini">${esc(r.author)} · ${esc(r.type)}${used ? ' · 입력됨' : d ? ' · 책나무에 있음' : ''}</span></button>`; }).join('');
         $('mKwList').onclick = async e => {
           const b = e.target.closest('[data-nl]'); if (!b) return;
           const r = results[Number(b.dataset.nl)];
@@ -3233,7 +3240,7 @@ $('v-bookstat').addEventListener('click', e => {
 // 글자 인식(OCR)으로 날짜·과목별 시간·자료·공개 MEMO·총 권수를 읽고, 표지는 PDF 안의 그림을 잘라 가져와요.
 // 미리보기에서 고친 뒤 저장하면 그 날짜에만 반영해요.
 const PDF_SUBJ = [['l','흘려듣기','videos'],['f','집중듣기','ebook'],['e','영어책읽기','ebook'],['k','한글책읽기','kbook'],['m','수학','math']];
-let pdfjsP = null, pdfDraft = null;
+let pdfjsP = null, pdfDays = [];
 const loadPdfJs = () => pdfjsP ||= import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs').then(m => {
   m.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
   return m;
@@ -3413,34 +3420,72 @@ function matchItem(cat, title){
   }
   return null;
 }
+// 여러 날짜가 든 학습노트 PDF에서 날짜 머리글을 따라가며 과목별 시간만 읽어요.
+// 글자 인식(OCR)으로 줄을 읽고, 머리글 "2025년 3월 16일"로 날짜를 나누고, "영어 > 흘려듣기 1시간 30분"처럼 과목 줄의 시간을 분으로 바꿔요.
+async function pdfReadLines(file, onProgress){
+  const pdfjs = await loadPdfJs();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const worker = await getTextWorker();
+  await worker.setParameters({ tessedit_pageseg_mode: '4' });
+  const lines = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    onProgress(`${p}쪽을 읽는 중이에요 (전체 ${doc.numPages}쪽)…`);
+    const page = await doc.getPage(p);
+    const vp = page.getViewport({ scale: 2.5 });
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const { data } = await worker.recognize(cv);
+    const rows = data.lines?.length ? data.lines.map(l => ({ y: l.bbox.y0, text: l.text }))
+                                    : data.text.split('\n').map((t, i) => ({ y: i, text: t }));
+    rows.sort((x, y) => x.y - y.y).forEach(r => lines.push(r.text));
+  }
+  return lines;
+}
+// "1시간 30분" → 90, "30분" → 30, "안함" → 0. 시간을 읽지 못하면 null.
+const pdfMinutes = text => {
+  const t = text.replace(/\s/g, '');
+  if (/안함/.test(t)) return 0;
+  const h = t.match(/(\d+)시간/), m = t.match(/(\d+)분/);
+  if (!h && !m) return null;
+  return (h ? Number(h[1]) : 0) * 60 + (m ? Number(m[1]) : 0);
+};
+function parsePdfDays(lines){
+  const found = {}; let cur = '';
+  for (const raw of lines) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    const cp = line.replace(/\s/g, '');
+    const dm = cp.match(/(\d{4})년(\d{1,2})월(\d{1,2})일/);
+    if (dm) { cur = `${dm[1]}-${pad(+dm[2])}-${pad(+dm[3])}`; found[cur] ||= {}; continue; }
+    if (!cur || line.includes('[')) continue;          // 자료 줄([JK6] 제목)은 시간이 아니에요
+    const head = cp.split('소계')[0];                    // "소계: 1시간"은 합계라서 뺍니다
+    const hdr = PDF_SUBJ.find(([, n]) => head.includes(PDF_HDR_KEY(n)));
+    if (!hdr) continue;
+    const key = PDF_HDR_KEY(hdr[1]);
+    const mins = pdfMinutes(head.slice(head.indexOf(key) + key.length));
+    if (mins !== null) found[cur][hdr[0]] = mins;
+  }
+  return Object.keys(found).sort().filter(ds => Object.keys(found[ds]).length).map(ds => ({ ds, subj: found[ds] }));
+}
 function showPdfPreview(){
-  const d = pdfDraft;
+  if (!pdfDays.length) { $('pdfPrev').innerHTML = ''; return; }
   $('pdfPrev').innerHTML = `
-    <label>날짜<input type="date" id="pdDate" value="${esc(d.ds)}"></label>
-    ${PDF_SUBJ.map(([k, n]) => {
-      const v = d.subj[k];
-      return `<div class="card pdSub">
-        <div class="row"><b class="grow">${n}</b>
-          <input type="number" min="0" data-pdh="${k}" value="${Math.floor(v.min / 60) || ''}" style="width:4.5em"><span class="mini">시간</span>
-          <input type="number" min="0" max="59" data-pdm="${k}" value="${v.min % 60 || ''}" style="width:4.5em"><span class="mini">분</span>
-          <span class="mini">총</span><input type="number" min="0" data-pdc="${k}" value="${v.cnt || ''}" style="width:4.5em"><span class="mini">권</span></div>
-        ${v.covers.length ? `<div class="pdCovs">${v.covers.map(b => `<img src="${URL.createObjectURL(b)}" alt="">`).join('')}</div>` : ''}
-        <textarea data-pdl="${k}" rows="${Math.max(3, v.lines.length + 1)}">${esc(v.lines.map(x => (x.stage ? '[' + x.stage + '] ' : '') + x.title).join('\n'))}</textarea>
-        <p class="mini">한 줄에 한 권씩 "[단계] 제목"으로 적어요. 위의 그림은 줄 순서대로 표지가 돼요. 평점은 가져오지 않아요.</p>
-      </div>`;
-    }).join('')}
-    <label>메모 (공개 MEMO와 비공개 MEMO를 합친 내용)<textarea id="pdMemo" rows="5">${esc(d.memo)}</textarea></label>
-    <p class="mini" style="color:#b3261e">저장하면 이 날짜의 시간·자료·표지·메모가 바뀌어요. 다른 날짜는 건드리지 않아요.</p>
-    <div class="row"><button class="primary" id="pdSave">이 날짜에 저장</button><span class="mini" id="pdMsg"></span></div>`;
+    <div class="tbl"><table>
+      <thead><tr><th>날짜</th>${PDF_SUBJ.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead>
+      <tbody>${pdfDays.map(x => `<tr><td>${x.ds}</td>${PDF_SUBJ.map(([k]) => `<td><input type="number" min="0" data-pdd="${x.ds}|${k}" value="${x.subj[k] ?? ''}" style="width:4.5em" aria-label="${x.ds} ${k} 분"> <span class="mini">분</span></td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>
+    <p class="mini">분 단위예요. 틀린 칸은 고친 뒤 저장해 주세요. 빈 칸은 건너뛰어요.</p>
+    <div class="row"><button class="primary" id="pdSaveAll">일일기록에 저장</button><span class="mini" id="pdMsg"></span></div>`;
 }
 $('v-settings').addEventListener('change', async e => {
   if (e.target.id !== 'pdfFile') return;
   const f = e.target.files[0]; if (!f) return;
   const msg = $('pdfMsg');
-  $('pdfPrev').innerHTML = ''; pdfDraft = null;
+  $('pdfPrev').innerHTML = ''; pdfDays = [];
   try {
-    pdfDraft = parsePdfEvents(await pdfExtract(f, t => { msg.textContent = t; }), f.name);
-    msg.textContent = pdfDraft.ds ? '읽었어요. 아래 내용을 확인하고 고쳐 주세요.' : '날짜를 찾지 못했어요. 날짜를 직접 골라 주세요.';
+    pdfDays = parsePdfDays(await pdfReadLines(f, t => { msg.textContent = t; }));
+    msg.textContent = pdfDays.length ? `${pdfDays.length}일을 읽었어요. 확인하고 고쳐서 저장해 주세요.` : '날짜와 과목 시간을 찾지 못했어요.';
     showPdfPreview();
   } catch (err) {
     msg.textContent = 'PDF를 읽지 못했어요: ' + err.message;
@@ -3552,40 +3597,20 @@ $('v-settings').addEventListener('click', async e => {
   if (nb) { const [c, id] = nb.dataset.nop.split(':'); openItemDetail(c, id); return; }
 });
 $('v-settings').addEventListener('click', async e => {
-  if (e.target.id !== 'pdSave') return;
-  const q = s => $('v-settings').querySelector(s);
-  const ds = q('#pdDate').value, msg = q('#pdMsg');
-  if (!ds) { msg.textContent = '날짜를 골라 주세요.'; return; }
-  const old = rec(ds);
-  const mat = { ...(old.mat || {}) }, patch = {}, bcnt = { ...(old.bcnt || {}) };
-  msg.textContent = '저장 중…';
-  try {
-    for (const [k, , cat] of PDF_SUBJ) {
-      patch[k] = num(q(`[data-pdh="${k}"]`).value) * 60 + Math.min(59, num(q(`[data-pdm="${k}"]`).value));
-      const c = num(q(`[data-pdc="${k}"]`).value);
-      if (c) bcnt[k] = c; else delete bcnt[k];
-      const lines = q(`[data-pdl="${k}"]`).value.split('\n').map(s => s.trim()).filter(Boolean);
-      const out = [];
-      for (let i = 0; i < lines.length; i++) {
-        const sm = lines[i].match(/^\[([^\]]*)\]\s*(.*)$/);
-        const stg = sm ? sm[1].trim() : '';
-        const title = (sm ? sm[2] : lines[i]).trim();
-        const it = matchItem(cat, title);
-        const blob = pdfDraft?.subj[k]?.lines[i]?.cover;
-        const cov = blob && !it?.cover ? await uploadPhoto(blob) : '';
-        out.push({ id: uid(), ref: it ? `${cat}:${it.id}` : '', title: it ? it.title : title,
-                   stg: it?.stage || stg, s: ['e','f','k'].includes(k) ? 'done' : 'reading', pg: 0, tot: 0, sc: 0, memo: '', cov });
-      }
-      mat[k] = out;
-    }
-  } catch (err) {
-    msg.textContent = '표지 사진을 올리지 못했어요: ' + err.message;
-    return;
-  }
-  patch.mat = mat;
-  patch.bcnt = bcnt;
-  patch.n = { ...(old.n || {}), memo: q('#pdMemo').value.trim().slice(0, 2000) };
-  msg.textContent = (await saveDay(ds, patch)) ? `${ds} 기록을 저장했어요.` : '';
+  if (e.target.id !== 'pdSaveAll') return;
+  const msg = $('pdMsg');
+  const byDay = {};
+  $('v-settings').querySelectorAll('[data-pdd]').forEach(inp => {
+    if (inp.value === '') return;
+    const [ds, k] = inp.dataset.pdd.split('|');
+    (byDay[ds] ||= {})[k] = Math.max(0, Math.round(Number(inp.value) || 0));
+  });
+  const dates = Object.keys(byDay);
+  if (!dates.length) { msg.textContent = '저장할 시간이 없어요.'; return; }
+  msg.textContent = `${dates.length}일 저장 중…`;
+  let ok = 0;
+  for (const ds of dates) if (await saveDay(ds, byDay[ds])) ok++;
+  msg.textContent = `${ok}/${dates.length}일을 일일기록에 저장했어요.`;
 });
 
 /* ---------- 설정 ---------- */
@@ -4124,7 +4149,7 @@ function renderSettings(){
       <label class="fileLbl">엑셀 고르기<input type="file" accept=".xls,.xlsx" id="korXls"></label>
       <p class="msg" id="korXlsMsg"></p></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">PDF로 일일기록 가져오기</h2>
-      <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF를 고르면 글자를 읽어 날짜·과목별 시간·자료·공개 MEMO를 채워요. 읽는 데 시간이 조금 걸려요.</p>
+      <p class="mini" style="margin:0 0 10px">잠수네 학습노트 PDF(여러 날짜 가능)를 고르면 날짜별 과목 시간을 읽어 일일기록에 넣어요. 읽는 데 시간이 조금 걸려요.</p>
       <label class="fileLbl">PDF 고르기<input type="file" accept="application/pdf,.pdf" id="pdfFile"></label>
       <p class="msg" id="pdfMsg"></p>
       <div id="pdfPrev"></div></div>
