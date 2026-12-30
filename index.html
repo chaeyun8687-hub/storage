@@ -90,6 +90,10 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dayInfo h2{margin:0 0 8px;font-size:19px}
 .calHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .calNav{display:inline-flex;align-items:center;gap:4px}
+.rngPick{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;max-width:340px}
+.rngGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
+.rngDow{text-align:center;font-size:12px;color:var(--mini,#888)}
+.rngDay{padding:4px 0;min-width:0}
 .stopBtn{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--ink);background:#fff}
 .calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
 .calGrid .dow{font-size:12px;color:var(--mute);padding:4px 0}
@@ -1106,14 +1110,33 @@ function dayViewHtml(ds, d, onlyK = ''){
 
 // 일일기록 보기: 영역(과목)별로 한 달치 기록을 봐요
 let mSubj = 'l', mMonth = null;
+let mRange = null;   // 영역별 보기 기간 {from, to} (없으면 한 달)
+let mPick = null;    // 기간 고르는 중 {open, month, from}
 const MS_KEYS = [...DAY_S, ['memo', '오늘메모']];
 // 일일기록 보기 안의 탭: 일별 보기(기존 화면) / 영역별 보기(영역 하나를 한 달치로)
 let dayTab = 'day';
 const ACT = 'background:var(--ink);color:#fff;border-color:var(--ink)';
 const dayTabs = () => `<div class="row" style="margin-bottom:10px;gap:6px"><button class="sm" data-dtab="day" style="${dayTab === 'day' ? ACT : ''}">일별 보기</button><button class="sm" data-dtab="subj" style="${dayTab === 'subj' ? ACT : ''}">영역별 보기</button></div>`;
+function daysBetween(a, b){
+  const out = []; const d = parse(a), e = parse(b);
+  for (let x = d; x <= e; x = new Date(x.getFullYear(), x.getMonth(), x.getDate() + 1)) out.push(iso(x));
+  return out;
+}
+function rangePickHtml(){
+  const p = mPick, y = p.month.getFullYear(), mo = p.month.getMonth();
+  const first = new Date(y, mo, 1).getDay(), n = new Date(y, mo + 1, 0).getDate();
+  const cells = [...Array(first).fill(null), ...Array.from({ length: n }, (_, i) => iso(new Date(y, mo, i + 1)))];
+  const cls = x => x === p.from ? 'background:var(--pink);color:#fff;border-color:var(--pink)' : (mRange && x >= mRange.from && x <= mRange.to ? 'background:#fbe3ec' : '');
+  return `<div class="rngPick">
+    <div class="dayNav"><button class="sm" data-pm="-1">‹</button><b>${y}년 ${mo + 1}월</b><button class="sm" data-pm="1">›</button></div>
+    <div class="rngGrid">${['일','월','화','수','목','금','토'].map(d => `<span class="rngDow">${d}</span>`).join('')}${cells.map(x => x ? `<button type="button" class="sm rngDay" data-pday="${x}" style="${cls(x)}">${Number(x.slice(8))}</button>` : '<span></span>').join('')}</div>
+    <p class="mini" style="margin:8px 0">${p.from ? `시작 ${p.from.replaceAll('-', '.')} · 끝 날짜를 한 번 더 눌러 주세요` : '시작 날짜를 누르고, 끝 날짜를 한 번 더 눌러 주세요'}</p>
+    <div class="row" style="gap:6px"><button class="sm" data-prng="clear">한 달씩 보기로 되돌리기</button><button class="sm" data-prng="close">닫기</button></div>
+  </div>`;
+}
 function subjViewHtml(){
   const y = mMonth.getFullYear(), mo = mMonth.getMonth();
-  const dates = [...Array(new Date(y, mo + 1, 0).getDate())].map((_, i) => iso(new Date(y, mo, i + 1)));
+  const dates = mRange ? daysBetween(mRange.from, mRange.to) : [...Array(new Date(y, mo + 1, 0).getDate())].map((_, i) => iso(new Date(y, mo, i + 1)));
   const isMemo = mSubj === 'memo', name = (MS_KEYS.find(([k]) => k === mSubj) || [0, ''])[1];
   const blocks = dates.map(x => {
     const html = dayViewHtml(x, days[x] || {}, mSubj);
@@ -1122,12 +1145,18 @@ function subjViewHtml(){
   const tot = isMemo ? 0 : dates.reduce((a, x) => a + val(x, mSubj), 0);
   const cnt = isMemo ? 0 : dates.reduce((a, x) => a + matList(x, mSubj).length, 0);
   const summary = isMemo ? '' : `합계 ${hmKo(tot)} · 총 ${cnt}${mSubj === 'l' ? '편' : '권'}`;
+  const title = mRange ? `${mRange.from.replaceAll('-', '.')} ~ ${mRange.to.replaceAll('-', '.')}` : `${y}년 ${mo + 1}월`;
+  const nav = mRange ? `<div class="dayNav"><h2>${title} · ${esc(name)}</h2></div>` : `<div class="dayNav"><button class="sm" data-mm="-1">◀</button><h2>${title} · ${esc(name)}</h2><button class="sm" data-mm="1">▶</button></div>`;
   return `<div class="card pgSec">
-    <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${MS_KEYS.map(([k, n]) => `<button class="sm" data-msub="${k}" style="${k === mSubj ? ACT : ''}">${n}</button>`).join('')}</div>
-    <div class="dayNav"><button class="sm" data-mm="-1">◀</button><h2>${y}년 ${mo + 1}월 · ${esc(name)}</h2><button class="sm" data-mm="1">▶</button></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;justify-content:space-between;align-items:center">
+      <div class="row" style="flex-wrap:wrap;gap:6px">${MS_KEYS.map(([k, n]) => `<button class="sm" data-msub="${k}" style="${k === mSubj ? ACT : ''}">${n}</button>`).join('')}</div>
+      <button class="sm" data-prng="open" style="${mPick?.open ? ACT : ''}">📅 기간 설정</button>
+    </div>
+    ${mPick?.open ? rangePickHtml() : ''}
+    ${nav}
     <p class="mini">${summary}</p>
   </div>
-  ${blocks || '<p class="mini">이 달에 기록이 없어요.</p>'}`;
+  ${blocks || '<p class="mini">이 기간에 기록이 없어요.</p>'}`;
 }
 function renderDay(){
   const t = cur, ds = iso(t), d = rec(ds);
@@ -1522,7 +1551,22 @@ $('v-day').addEventListener('click', async e => {
   if (b.id === 'dSave') return saveForm();
   if (b.dataset.dtab) { dayTab = b.dataset.dtab; return renderDay(); }
   if (b.dataset.msub) { mSubj = b.dataset.msub; return renderDay(); }
-  if (b.dataset.mm) { mMonth = new Date(mMonth.getFullYear(), mMonth.getMonth() + Number(b.dataset.mm), 1); return renderDay(); }
+  if (b.dataset.mm) { mRange = null; mMonth = new Date(mMonth.getFullYear(), mMonth.getMonth() + Number(b.dataset.mm), 1); return renderDay(); }
+  if (b.dataset.prng) {   // 기간 설정: 📅 → 시작일 → 끝일
+    const act = b.dataset.prng;
+    if (act === 'open') mPick = mPick?.open ? null : { open: true, month: new Date(mMonth.getFullYear(), mMonth.getMonth(), 1), from: null };
+    if (act === 'close') mPick = null;
+    if (act === 'clear') { mRange = null; mPick = null; }
+    return renderDay();
+  }
+  if (b.dataset.pm) { mPick.month = new Date(mPick.month.getFullYear(), mPick.month.getMonth() + Number(b.dataset.pm), 1); return renderDay(); }
+  if (b.dataset.pday) {
+    const x = b.dataset.pday;
+    if (!mPick.from) { mPick.from = x; return renderDay(); }
+    const a = mPick.from <= x ? mPick.from : x, z = mPick.from <= x ? x : mPick.from;
+    mRange = { from: a, to: z }; mPick = null;
+    return renderDay();
+  }
   if (b.id === 'dayViewBtn') { await navAway(); dayView = !dayView; return renderDay(); }
   if (b.dataset.cy !== undefined || b.dataset.cm !== undefined) {
     const dy = b.dataset.cy !== undefined ? Number(b.dataset.cy) * 12 : Number(b.dataset.cm);
