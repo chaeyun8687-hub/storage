@@ -90,6 +90,8 @@ tr.tot td{background:var(--sub);font-weight:700}
 .dayInfo h2{margin:0 0 8px;font-size:19px}
 .calHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .calNav{display:inline-flex;align-items:center;gap:4px}
+.rngIn{color:#8d878b}
+.rngIn::placeholder{color:#cfc9cc;opacity:1}
 .rngPick{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;max-width:340px}
 .rngGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
 .rngDow{text-align:center;font-size:12px;color:var(--mini,#888)}
@@ -1151,9 +1153,9 @@ function subjViewHtml(){
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;justify-content:space-between;align-items:center">
       <div class="row" style="flex-wrap:wrap;gap:6px">${MS_KEYS.map(([k, n]) => `<button class="sm" data-msub="${k}" style="${k === mSubj ? ACT : ''}">${n}</button>`).join('')}</div>
       <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center">
-        <input type="text" data-rfrom value="${mRange?.from || ''}" placeholder="2026-11-01" inputmode="numeric" maxlength="10" style="width:9.5em" aria-label="시작일">
+        <input type="text" class="rngIn" data-rfrom value="${mRange?.from || ''}" placeholder="2026-11-01" inputmode="numeric" maxlength="10" style="width:9.5em" aria-label="시작일">
         <span class="mini">~</span>
-        <input type="text" data-rto value="${mRange?.to || ''}" placeholder="2026-12-31" inputmode="numeric" maxlength="10" style="width:9.5em" aria-label="끝일">
+        <input type="text" class="rngIn" data-rto value="${mRange?.to || ''}" placeholder="2026-12-31" inputmode="numeric" maxlength="10" style="width:9.5em" aria-label="끝일">
         <button class="sm primary" data-prng="apply">기간 보기</button>
         ${mRange ? '<button class="sm" data-prng="clear">한 달씩 보기</button>' : ''}
       </div>
@@ -1288,7 +1290,13 @@ $('v-day').addEventListener('change', e => {
   if (t) { endEl.value = t; if (totEl && !totEl.value) totEl.value = t; }
 });
 // 끝 쪽을 입력할 때 전체 쪽수에 닿으면 읽는 중을 다 읽음으로 바꿔요
+// 기간 입력: 숫자만 받고 '-'는 자동으로 넣어요 (2026110120261231 → 2026-11-01 ~ 2026-12-31)
 $('v-day').addEventListener('input', e => {
+  if (e.target.matches('[data-rfrom],[data-rto]')) {
+    const d = e.target.value.replace(/\D/g, '').slice(0, 8);
+    e.target.value = d.length > 6 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;
+    return;
+  }
   if (!e.target.matches('[data-entpg],[data-enttot]')) return;
   const row = e.target.closest('.entry'); if (!row) return;
   const st = row.querySelector('[data-ents]'); if (!st || st.value !== 'reading') return;
