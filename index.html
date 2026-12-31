@@ -216,6 +216,11 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 .dvCard .dvList .dvTxt{line-height:1.35}
 .pgWrap{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap}
 .pgWrap[hidden]{display:none}
+/* 모바일에서도 시작~끝·전체 쪽을 한 줄에 두어요 (칸과 글씨를 작게) */
+.pgWrap{max-width:100%}
+.pgWrap .mini{white-space:nowrap}
+.pgWrap input[type=number]{width:4.3em!important;min-width:0;padding:6px 4px;min-height:32px}
+@media (max-width:640px){.pgWrap{gap:3px}.pgWrap input[type=number]{width:3.6em!important;padding:4px 3px;font-size:14px}.pgWrap .mini{font-size:12px}}
 .xBox{margin-top:10px}
 .xTitle{font-size:14px;margin:8px 0 6px;color:var(--mute);font-weight:500}
 .xRow{display:flex;flex-wrap:wrap;gap:8px}
@@ -3266,7 +3271,9 @@ function statCards(){
         return `<tr><td>${esc(x)}</td>${months.map(ym => `<td data-mc="${cat}|${esc(x)}|${ym}" class="${r?.[ym] ? 'mcHit' : ''}">${fmtN(r?.[ym])}</td>`).join('')}<td><b>${fmtN(winSum(r))}</b></td></tr>`;
       }).join('')}<tr class="tot"><td><b>합계</b></td>${months.map(ym => `<td><b>${fmtN(rowsKeys.reduce((a, x) => a + (st[cat][m][x]?.[ym] || 0), 0))}</b></td>`).join('')}<td><b>${fmtN(rowsKeys.reduce((a, x) => a + winSum(st[cat][m][x]), 0))}</b></td></tr></tbody></table></div></div>`;
   };
-  return yearCard + monthCard('kbook', '한글책', '#6fa86e') + monthCard('ebook', '영어책', '#6f93cf');
+  // 연도 화살표는 한글책 월별 기록 위에 둬요
+  const bsNav = `<div class="dayNav"><button class="sm" data-by="-1">◀</button><h2>${bsYr}년 읽은 책 분석</h2><button class="sm" data-by="1">▶</button></div>`;
+  return yearCard + bsNav + monthCard('kbook', '한글책', '#6fa86e') + monthCard('ebook', '영어책', '#6f93cf');
 }
 // 월별 표의 숫자를 누르면 그 단계·달의 책 목록을 보여줘요
 function monthDetail(cat, stg, ym, metric){
@@ -3316,7 +3323,6 @@ function renderBookStat(){
   const mx = Math.max(1, ...monthly);
   const sum = (label, v) => `<div class="bsSum"><span class="mini">${label}</span><b>${v}</b></div>`;
   $('v-bookstat').innerHTML = `
-    <div class="dayNav"><button class="sm" data-by="-1">◀</button><h2>${bsYr}년 읽은 책 분석</h2><button class="sm" data-by="1">▶</button></div>
     ${statCards()}
     <div class="card">
       <div class="bsSums">
