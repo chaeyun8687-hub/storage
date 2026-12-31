@@ -995,7 +995,7 @@ function entryHtml(k, en, ds){
   const sub = [it?.author || ''].filter(Boolean).join(' · ');
   const prev = withPages && !en.pf ? prevPage(ds, en) : 0;
   const prevHint = prev ? `<div class="mini">이어서 ${prev + 1}쪽~ (이전 기록 ${prev}쪽까지)</div>` : '';
-  return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}">
+  return `<div class="entry" data-k="${k}" data-id="${esc(en.id)}" data-ref="${esc(en.ref||'')}" data-title="${esc(en.title||'')}" data-cnt="${Number(en.cnt) || 1}">
     <div class="entTop">
       <img data-cov="${esc(it?.cover || en.cov || '')}" alt="" class="entCov" hidden>
       <div class="grow">
@@ -1018,7 +1018,7 @@ function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
   return `<article class="card" data-k="${k}">
-    <div class="subjHead"><b>${n}</b>${(d.bcnt||{})[k] ? `<span class="mini">총 ${d.bcnt[k]}권</span>` : ''}${!v && matList(ds,k).length ? '<span class="needT">시간을 입력하세요</span>' : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
+    <div class="subjHead"><b>${n}</b>${['f','e','k'].includes(k) && matList(ds,k).length ? `<span class="mini">총 ${matList(ds,k).length}권</span>` : ''}${!v && matList(ds,k).length ? '<span class="needT">시간을 입력하세요</span>' : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
@@ -1222,6 +1222,8 @@ function collectDay(){
       pg: (() => { const pg = num(q('[data-entpg]')?.value), tot = num(q('[data-enttot]')?.value) || itemPages(el.dataset.ref); return (q('[data-ents]')?.value === 'done' && !pg && tot) ? tot : pg; })(),
       sc: Number(q('[data-entrate]')?.value) || 0,
       memo: '',
+      // 같은 책을 여러 번 등록한 횟수(2회 이상)를 저장할 때 지우지 않아요
+      ...(Number(el.dataset.cnt) > 1 ? { cnt: Number(el.dataset.cnt) } : {}),
     });
   });
   return out;
@@ -2303,7 +2305,11 @@ function itemHistory(cat, id){
   for (const ds of Object.keys(days).sort().reverse()) {
     for (const [k] of DAY_S) {
       if (SRC[k] !== cat) continue;
-      for (const en of matList(ds, k)) if (en.ref === ref) out.push({ ...en, ds, k });
+      for (const en of matList(ds, k)) if (en.ref === ref) {
+        // 두 번 등록한 도서는 같은 날짜로 두 줄 보여줘요
+        const n = Math.max(1, Number(en.cnt) || 1);
+        for (let i = 0; i < n; i++) out.push({ ...en, cnt: 1, ds, k });
+      }
     }
   }
   // 엑셀로 가져온 읽은 기록 (일일기록에는 넣지 않고 책 정보에만 있어요)
@@ -2442,7 +2448,7 @@ function openBookSearch(cat){
 function openItemForm(cat, it, pre, done){
   const x = it || pre || {}, isBook = cat !== 'videos', noIsbn = cat === 'videos' || cat === 'math';
   openModal(`
-    <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><button class="sm" id="mClose">닫기</button></div>
+    <div class="row"><h3 class="grow">${it ? '수정' : '추가'} · ${CATS[cat]}</h3><span class="mini" id="fMsg"></span><button class="primary sm" id="fSave">저장</button><button class="sm" id="mClose">닫기</button></div>
     <label>단계<input id="fStage" maxlength="30" value="${esc(x.stage||'')}"></label>
     <label>제목<input id="fTitle" maxlength="200" value="${esc(x.title||'')}"></label>
     ${cat === 'videos' ? `<label>한글 이름(검색용)<input id="fAlias" maxlength="60" placeholder="예: 리틀펫샵" value="${esc(x.alias||'')}"></label>` : ''}
@@ -2463,7 +2469,7 @@ function openItemForm(cat, it, pre, done){
     </div>
     <div class="sub" style="margin:4px 0 0">잠수네 자료 추가</div>
     <div class="pasteZone" id="fJsn" contenteditable="true" data-ph="잠수네 캡처를 복사한 뒤 이 칸을 누르고 붙여넣기(Ctrl+V)하세요. 단계·제목·글쓴이·쪽수·시리즈·메모를 채워요"></div>
-    <div class="row"><button class="primary" id="fSave">저장</button><span class="mini" id="fMsg"></span></div>`);
+    `);
   $('mClose').onclick = closeModal;
   hydrateCovers($('mbox'));
   addClearButtons($('mbox'));
