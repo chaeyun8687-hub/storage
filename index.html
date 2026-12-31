@@ -1018,14 +1018,14 @@ function subjCard(ds, k, n, d){
   const v = val(ds,k), h = Math.floor(v/60) || '', m = v % 60 || '';
   const entries = matList(ds, k).map(en => entryHtml(k, en, ds)).join('');
   return `<article class="card" data-k="${k}">
-    <div class="subjHead"><b>${n}</b>${['f','e','k'].includes(k) && matList(ds,k).length ? `<span class="mini">총 ${matList(ds,k).length}권</span>` : ''}${!v && matList(ds,k).length ? '<span class="needT">시간을 입력하세요</span>' : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
+    <div class="subjHead"><b>${n}</b>${!v && matList(ds,k).length ? '<span class="needT">시간을 입력하세요</span>' : ''}<span class="mini">계획 ${fmtHM(num(planOn(ds)[k]))}</span></div>
     <div class="row" style="margin-top:6px">
       <input type="number" min="0" max="23" data-h="${k}" value="${h}" aria-label="${n} 시간" style="width:5em"><span class="mini">시간</span>
       <input type="number" min="0" max="59" data-m="${k}" value="${m}" aria-label="${n} 분" style="width:5em"><span class="mini">분</span>
       <span class="timers">${TIMER_MIN.map(x => `<button type="button" class="sm" data-timer="${k}" data-min="${x}">${x >= 60 ? '1시간' : x+'분'}</button>`).join('')}<button type="button" class="sm" data-timerfix="${k}">정정</button></span>
     </div>
     ${SRC[k] ? `<div class="sub">${k === 'l' ? '영상' : k === 'm' ? '문제집' : '책'} 기록</div>
-      <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span></div>
+      <div class="row"><button type="button" class="sm primary" data-matadd="${k}">+ 자료 추가</button><span class="mini">${SRC_NAME[SRC[k]]} 목록에서 고르거나 바코드·직접 입력</span>${['f','e','k'].includes(k) && matList(ds,k).length ? `<span class="mini" style="margin-left:auto">총 ${matList(ds,k).length}권</span>` : ''}</div>
       <div class="entries">${entries || '<p class="mini">아직 추가한 자료가 없어요.</p>'}</div>` : ''}
     <textarea data-note="${k}" placeholder="${n} 메모" style="margin-top:8px">${esc((d.n||{})[k] || '')}</textarea>
     ${SRC[k] ? '' : photoBlock(ds, k)}
@@ -1190,7 +1190,9 @@ function renderDay(){
       ${photoBlock(ds, 'z')}
     </article>
     <div class="row saveRow"><button class="primary" id="dSave">입력</button></div>`}
-    ${analysisHtml(ds)}`;
+    <div id="anaBox"></div>`;
+  // 분석 표는 화면이 먼저 뜬 뒤에 그려서 입력 화면이 빨리 보이게 해요
+  requestAnimationFrame(() => { const ab = $('anaBox'); if (ab && ab.isConnected) ab.innerHTML = analysisHtml(ds); });
   dirty = false;
   hydratePhotos();
   if (dayView) hydrateCovers($('v-day'));
@@ -2124,10 +2126,10 @@ function renderList(cat){
     : '';
   let body;
   if (q) {
-    const hit = list.filter(x => looseT([x.title, x.alias, x.stage, x.series, x.memo, x.author].join(' ')).includes(looseT(q)));
-    // 검색 결과는 찾은 책 한 권씩 보여줘요 (시리즈 전체로 묶지 않아요)
+    const hit = list.filter(x => looseT([x.title, x.alias, x.stage, x.series, seriesName(x), x.memo, x.author].join(' ')).includes(looseT(q)));
+    // 시리즈에 속한 책은 시리즈 카드로 묶어 보여줘요 (예: First Little Readers 검색 → 시리즈 카드)
     body = hit.length
-      ? `<p class="mini">검색 결과 ${hit.length}개</p>${pagedHtml(cat, hit.map(item => ({ type: 'item', item })), idx)}`
+      ? `<p class="mini">검색 결과 ${hit.length}권</p>${pagedHtml(cat, buildUnits(hit), idx)}`
       : '<p class="mini">검색 결과가 없어요.</p>';
   } else if (!st.stage) {
     body = list.length ? '<p class="mini" style="margin:12px 0 0">단계를 누르면 그 단계의 목록이 나와요.</p>' : '<p class="mini">아직 추가한 항목이 없어요.</p>';
@@ -2333,7 +2335,7 @@ function openItemDetail(cat, id, back){
   const tabsOf = () => kinds.length > 1 ? kinds.map(k => `<button type="button" class="sm" data-htab="${k}" style="${k === hk ? 'background:var(--pink);color:#fff;border-color:var(--pink)' : ''}">${DAY_S.find(([x]) => x === k)[1]}</button>`).join('') : '';
   const rowsOf = list => list.length ? `<div class="tbl"><table><tr><th>날짜</th><th>과목</th><th>상태</th><th>쪽</th><th>평점</th></tr>${list.map(h => `<tr><td>${h.ds}</td><td>${DAY_S.find(([x]) => x === h.k)[1]}</td><td>${isVid ? '시청' : h.k === 'm' ? (({ start: '시작', ing: '진행중', done: '완북' })[h.s] || '시작') : (h.s === 'done' ? '다 읽음' : '읽는 중')}</td><td>${isVid || !h.pg ? '-' : pagesRange(h, h.ds) + (h.tot ? ' (전체 ' + h.tot + '쪽)' : '')}</td><td>${stars(h.sc)}</td></tr>`).join('')}</table></div>` : '<p class="mini">아직 일일기록에 넣은 날이 없어요.</p>';
   openModal(`
-    <div class="row"><h3 class="grow">${esc(it.title||'')}</h3>${back ? '<button class="sm" id="mBack">돌아가기</button>' : ''}<button class="sm" id="mClose">닫기</button></div>
+    <div class="row"><h3 class="grow">${esc(it.title||'')}</h3>${back ? '<button class="sm" id="mBack">시리즈목록</button>' : (seriesName(it) ? '<button class="sm" id="mSeries">시리즈목록</button>' : '')}<button class="sm" id="mClose">닫기</button></div>
     <div class="detailTop">
       <div class="cvD" data-cov="${esc(it.cover||'')}">표지 없음</div>
       <div class="grow">
@@ -2354,6 +2356,7 @@ function openItemDetail(cat, id, back){
   };
   $('mClose').onclick = closeModal;
   if (back) $('mBack').onclick = back;
+  if ($('mSeries')) $('mSeries').onclick = () => openSeries(cat, seriesName(it));
   // 시리즈에서 들어온 경우(back 있음) 저장 후 시리즈 목록으로 돌아가요
   $('dEdit').onclick = () => openItemForm(cat, it, null, back ? nid => back(nid) : null);
   if ($('dStop')) $('dStop').onclick = async () => { if (await saveItem(cat, { ...it, stopped: !it.stopped })) openItemDetail(cat, id, back); };
