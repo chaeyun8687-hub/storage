@@ -362,6 +362,16 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 .searchRow .bcBtn{height:42px;box-sizing:border-box;padding:0 12px;margin:0;flex:none;line-height:1}
 .bcBtn svg{display:block}
 .bookBar{margin:0 0 10px}
+.pgT .totCol{background:#ebebeb}
+.certPrint{background:#fffdf7;border:10px double #b8860b;border-radius:6px;padding:26px 22px;text-align:center;color:#222;max-width:520px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;gap:10px;aspect-ratio:1/1.3}
+.certNo{margin:0;font-size:13px;text-align:left}
+.certTitle{margin:4px 0;font-size:32px;letter-spacing:.5em}
+.certHead{display:flex;justify-content:space-between;text-align:left;font-size:15px;line-height:1.7}
+.certBody{margin:10px 0;font-size:16px;line-height:1.9}
+.certDate{margin:6px 0;font-size:16px}
+.certMedal{display:flex;justify-content:center}
+.certMedal svg{width:80px;height:80px}
+@media print{body *{visibility:hidden!important}.certPrint,.certPrint *{visibility:visible!important}.certPrint{position:fixed;left:0;top:0;width:100%;height:100%;max-width:none;border-radius:0;aspect-ratio:auto;margin:0}.certBtns{display:none!important}}
 /* 주간 결과분석: 주간 합계·일평균·계획·달성률 칸을 합계 행과 같은 배경색으로 */
 .anaT.wk tr:not(.sub):not(.tot) td:nth-child(n+9){background:var(--sub)}
 .dvDate{font-weight:700;background:var(--sub);padding:8px 12px;border-radius:10px;margin:12px 0 6px}
@@ -2811,52 +2821,130 @@ function treeSvg(i, cnt){
     ${fruits}
   </svg>`;
 }
+// 도전 목록: settings 'ebook1000' = { challenges: [{ id, start, end, goal, name, grade, certNo, issuedAt }] }
+// 예전 설정(시작일 하나)은 첫 도전으로 옮겨서 보여줘요.
+let thSel = null;
+const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+function thPlan(cfg){
+  if (Array.isArray(cfg.challenges) && cfg.challenges.length) return cfg.challenges;
+  const start = cfg.start || TH_DEFAULT_START;
+  return [{ id: 'c1', start, end: iso(addD(parse(start), TH_DAYS - 1)), goal: TH_GOAL, name: '', grade: gradeOf(syOf(start)), certNo: 0, issuedAt: '' }];
+}
+const thStatus = (ch, n, todayS) => n >= ch.goal ? '완료' : (todayS > ch.end ? '미완료' : '진행중');
+// 한 도전의 책 목록: 과거는 도장깨기 기록, 2027.1.1 뒤는 일일기록의 영어책 완독. 일일기록 책은 도장깨기 마지막 번호(481) 뒤에 482번부터 이어요.
+async function thBooks(ch){
+  const hAll = await loadThHistory();
+  const base = hAll.reduce((a, h) => Math.max(a, Number(h.no) || 0), 0);
+  const hist = hAll.filter(h => h.date >= ch.start && h.date <= ch.end).map(h => {
+    const k = normTitle(h.title), it = Object.values(items.ebook || {}).find(x => normTitle(x.title) === k);
+    return { no: Number(h.no) || 0, title: h.title || '', author: h.author || '', pages: Number(h.pages) || Number(it?.pages) || 0, stage: it?.stage || '-', date: h.date };
+  });
+  const day = [];
+  for (const ds of Object.keys(days).sort()) {
+    if (ds <= TH_HIST_END || ds < ch.start || ds > ch.end) continue;
+    for (const en of matList(ds, 'e')) {
+      if (en.s !== 'done') continue;
+      const id = en.ref && en.ref.startsWith('ebook:') ? en.ref.split(':')[1] : '';
+      const it = id ? (items.ebook || {})[id] : null;
+      day.push({ no: 0, title: it?.title || en.title || '', author: it?.author || '', pages: Number(it?.pages) || pagesRead(en, ds) || 0, stage: it?.stage || '-', date: ds });
+    }
+  }
+  day.forEach((b, i) => { b.no = base + i + 1; });
+  return [...hist, ...day].sort((a, b) => a.date.localeCompare(b.date) || a.no - b.no);
+}
+function certHtml(ch, doneAt){
+  const [y, m, d] = doneAt.split('-').map(Number);
+  const who = [ch.grade ? `학년 ${esc(ch.grade)}` : '', ch.name ? `이름 ${esc(ch.name)}` : ''].filter(Boolean).join('<br>');
+  return `<div class="certWrap"><div class="certPrint">
+    <p class="certNo">제 ${ch.certNo} 호</p>
+    <h2 class="certTitle">상 장</h2>
+    <div class="certHead"><div>영어책 ${ch.goal}권 읽기상</div><div>${who}</div></div>
+    <p class="certBody">위 어린이는 꾸준한 책읽기로 영어책 ${ch.goal}권 읽기를 완성하고 성실한 진행을 하였기에 이에 상장을 수여합니다.</p>
+    <p class="certDate">${y}년 ${m}월 ${d}일</p>
+    <div class="certMedal" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M34 0h14l-6 38h-8zM52 0h14l-6 38h-8z" fill="#c62828"/><circle cx="50" cy="66" r="30" fill="#d4a017" stroke="#8a6d0b" stroke-width="3"/><circle cx="50" cy="66" r="20" fill="none" stroke="#fff3c4" stroke-width="2"/></svg></div>
+  </div><div class="row certBtns" style="justify-content:center;margin-top:12px"><button class="primary" onclick="window.print()">인쇄 / PDF 저장</button></div></div>`;
+}
+// 상장: 목표 권수를 채운 도전만 열려요. 처음 열 때 상장 번호를 매겨서 저장해요.
+async function openCert(id){
+  const plan = thPlan((await getSetting('ebook1000')) || {});
+  const ch = plan.find(c => c.id === id); if (!ch) return;
+  const books = await thBooks(ch);
+  if (books.length < ch.goal) { toast('아직 목표 권수를 채우지 못했어요'); return; }
+  const doneAt = books[ch.goal - 1].date;
+  if (!ch.certNo) {
+    ch.certNo = plan.reduce((a, c) => Math.max(a, c.certNo || 0), 0) + 1;
+    ch.issuedAt = doneAt;
+    if (!await putSetting('ebook1000', { challenges: plan })) return;
+  }
+  openModal(certHtml(ch, doneAt));
+}
 async function renderThousand(){
   const box = $('v-ebook1000');
   box.innerHTML = `<div class="card"><p class="mini">불러오는 중…</p></div>`;
-  const cfg = (await getSetting('ebook1000')) || {};
-  const start = cfg.start || TH_DEFAULT_START;
-  const end = iso(addD(parse(start), TH_DAYS - 1));
-  const hist = (await loadThHistory()).filter(h => h.date >= start && h.date <= end);
-  const histKeys = new Set(hist.map(h => thKey(h.title, h.date)));
-  const dayBooks = [];
-  for (const ds of Object.keys(days).sort()) {
-    if (ds <= TH_HIST_END || ds < start || ds > end) continue;   // 2026.12.31까지는 도장깨기 기록으로 대신해요
-    for (const en of matList(ds, 'e')) {
-      if (en.s === 'done' && !histKeys.has(thKey(en.title, ds))) dayBooks.push({ no: '', title: en.title || '', author: '', pages: 0, date: ds });
-    }
-  }
-  const books = [...hist, ...dayBooks].sort((a, b) => a.date.localeCompare(b.date) || (num(a.no) - num(b.no)));
-  const n = books.length, pctDone = pct(n, TH_GOAL);
-  const todayS = iso(today());
-  const daysLeft = todayS > end ? 0 : dayDiff(todayS, end) + 1;
-  const remain = Math.max(0, TH_GOAL - n);
-  const perDay = daysLeft ? (remain / daysLeft) : 0;
-  const trees = Array.from({ length: 10 }, (_, i) => Math.min(TH_PER, Math.max(0, n - i * TH_PER)));
+  const plan = thPlan((await getSetting('ebook1000')) || {}), todayS = iso(today());
+  const rows = [];
+  for (const ch of plan) { const books = await thBooks(ch); rows.push({ ch, books, n: books.length, st: thStatus(ch, books.length, todayS) }); }
+  rows.sort((a, b) => a.ch.start.localeCompare(b.ch.start));
+  const pick = rows.find(r => r.ch.id === thSel) || rows.find(r => r.st === '진행중') || rows[rows.length - 1];
+  thSel = pick.ch.id;
+  const { ch, books, n, st } = pick;
+  const pctDone = pct(n, ch.goal), remain = Math.max(0, ch.goal - n);
+  const daysLeft = todayS > ch.end ? 0 : dayDiff(todayS, ch.end) + 1;
+  const perDay = daysLeft ? remain / daysLeft : 0;
+  const per = ch.goal / 10;
+  const trees = Array.from({ length: 10 }, (_, i) => Math.min(per, Math.max(0, n - i * per)));
+  const nStart = iso(addD(parse(rows[rows.length - 1].ch.end), 1));
+  const doneAt = st === '완료' ? books[ch.goal - 1].date : '';
+  const who = r => [r.ch.name, r.ch.grade].filter(Boolean).map(esc).join(' ');
   box.innerHTML = `
     <div class="card">
-      <div class="row"><h2 style="margin:0;font-size:19px" class="grow">영어책 천 권 읽기</h2><span class="mini">${start} ~ ${end} (100일)</span></div>
-      <div class="row" style="margin-top:8px">
-        <label class="grow">시작일<input id="thStart" type="date" value="${start}"></label>
-        <button class="primary" id="thSave">저장</button>
-      </div>
-      <p class="msg" id="thMsg"></p>
-      <div class="meter" style="height:26px;margin-top:10px"><i style="width:${Math.min(pctDone, 100)}%"></i><span>${n} / ${TH_GOAL}권 (${pctDone}%)</span></div>
+      <div class="row"><h2 style="margin:0;font-size:19px" class="grow">영어책 천 권 읽기${who(pick) ? ` · ${who(pick)}` : ''}</h2><span class="mini">${ch.start} ~ ${ch.end}</span></div>
+      <div class="meter" style="height:26px;margin-top:10px"><i style="width:${Math.min(pctDone, 100)}%"></i><span>${n} / ${ch.goal}권 (${pctDone}%)</span></div>
       <p class="mini" style="margin:8px 0 0">2026.12.31까지는 도장깨기 기록, 2027.1.1부터는 일일기록의 영어책 완독을 더해요.</p>
-      <p class="mini" style="margin:8px 0 0">남은 권수 <b style="color:var(--ink)">${remain}</b>권${daysLeft ? ` · 남은 ${daysLeft}일 동안 하루 ${perDay.toFixed(1)}권` : ' · 기간이 지났어요'}</p>
+      <p class="mini" style="margin:8px 0 0">${st === '진행중' ? `남은 권수 <b style="color:var(--ink)">${remain}</b>권 · 남은 ${daysLeft}일 동안 하루 ${perDay.toFixed(1)}권` : `상태 <b style="color:var(--ink)">${st}</b>`}</p>
+      ${st === '완료' ? `<div class="row" style="margin-top:10px;gap:8px;align-items:center"><span>목표 ${ch.goal}권을 ${doneAt}에 채웠어요.</span><button class="primary sm" data-th="cert" data-id="${ch.id}">상장 보기 · 인쇄</button></div>` : ''}
       <div class="forest">${trees.map((c, i) => `<figure class="treeCell">${treeSvg(i, c)}<figcaption>${c ? c + '권' : ''}</figcaption></figure>`).join('')}</div>
     </div>
     <div class="card">
-      <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권</h3>
-      ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>`
-        : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
+      <h3 class="sub" style="margin-top:0">도전리스트</h3>
+      <div class="tbl"><table>
+        <tr><th>기간</th><th>권수</th><th>상태</th><th>목록보기</th></tr>
+        ${rows.map(r => `<tr><td style="text-align:left;white-space:normal">${r.ch.start} ~ ${r.ch.end}${who(r) ? `<br><span class="mini">${who(r)}</span>` : ''}</td><td>${r.n} / ${r.ch.goal}</td><td>${r.st}</td><td><button class="sm" data-th="view" data-id="${r.ch.id}">${r.ch.id === thSel ? '보는 중' : '목록보기'}</button> ${r.st === '완료' ? `<button class="sm" data-th="cert" data-id="${r.ch.id}">상장</button>` : ''} <button class="sm" data-th="del" data-id="${r.ch.id}">삭제</button></td></tr>`).join('')}
+      </table></div>
+      <h3 class="sub" style="margin:14px 0 6px">도전 추가</h3>
+      <div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
+        <label>시작일<input id="thNStart" type="date" value="${nStart}"></label>
+        <label>끝일<input id="thNEnd" type="date" value="${iso(addD(parse(nStart), TH_DAYS - 1))}"></label>
+        <label>목표 권수<input id="thNGoal" type="number" min="1" value="${TH_GOAL}"></label>
+        <label>이름<input id="thNName" placeholder="아이 이름"></label>
+        <label>학년<input id="thNGrade" value="${gradeOf(syOf(nStart))}"></label>
+        <button class="primary" data-th="addSave">추가</button>
+      </div>
+      <p class="msg" id="thMsg"></p>
+    </div>
+    <div class="card">
+      <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권 <span class="mini">· ${ch.start} ~ ${ch.end}</span></h3>
+      ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>단계</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td>${esc(b.stage || '-')}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>` : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
     </div>`;
 }
 $('v-ebook1000').addEventListener('click', async e => {
-  if (e.target.id !== 'thSave') return;
-  const start = $('thStart').value;
-  if (!start) { $('thMsg').textContent = '시작일을 입력해 주세요.'; return; }
-  if (await putSetting('ebook1000', { start })) renderThousand();
+  const b = e.target.closest('[data-th]'); if (!b) return;
+  const plan = thPlan((await getSetting('ebook1000')) || {});
+  const act = b.dataset.th;
+  if (act === 'view') { thSel = b.dataset.id; return renderThousand(); }
+  if (act === 'cert') return openCert(b.dataset.id);
+  if (act === 'del') {
+    const ch = plan.find(c => c.id === b.dataset.id); if (!ch) return;
+    if (!confirm(`${ch.start} ~ ${ch.end} 도전을 목록에서 뺄까요? (일일기록은 그대로 남아요)`)) return;
+    if (await putSetting('ebook1000', { challenges: plan.filter(c => c.id !== ch.id) })) { thSel = null; renderThousand(); }
+    return;
+  }
+  if (act === 'addSave') {
+    const s = $('thNStart').value, fin = $('thNEnd').value, g = Math.max(1, Math.round(Number($('thNGoal').value) || TH_GOAL));
+    if (!s || !fin || fin < s) { $('thMsg').textContent = '기간을 바르게 입력해 주세요.'; return; }
+    const ch = { id: 'c' + Date.now().toString(36), start: s, end: fin, goal: g, name: $('thNName').value.trim(), grade: $('thNGrade').value.trim(), certNo: 0, issuedAt: '' };
+    if (await putSetting('ebook1000', { challenges: [...plan, ch] })) { thSel = ch.id; renderThousand(); }
+  }
 });
 
 /* ---------- 엄마공간 ---------- */
@@ -3336,10 +3424,10 @@ function statCards(){
     const m = ST_UI.y, base = cat === 'kbook' ? KBASE : EBASE;
     const rowsKeys = [...base, ...Object.keys(st[cat][m]).filter(x => !base.includes(x)).sort()];
     const yv = yvOf;
-    return `<div class="tbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 ${m === 'pages' ? '쪽수' : '권수'}</th>${years.map(y => `<th>${y}<br><span class="mini">${gradeOf(Number(y))}</span></th>`).join('')}</tr></thead><tbody>${rowsKeys.map(x => {
+    return `<div class="tbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th class="totCol">총 ${m === 'pages' ? '쪽수' : '권수'}</th>${years.map(y => `<th>${y}<br><span class="mini">${gradeOf(Number(y))}</span></th>`).join('')}</tr></thead><tbody>${rowsKeys.map(x => {
       const r = st[cat][m][x];
-      return `<tr><td>${esc(x)}</td><td>${fmtN(sumVals(r))}</td>${years.map(y => `<td>${fmtN(yv(r, y))}</td>`).join('')}</tr>`;
-    }).join('')}<tr class="tot"><td><b>합계</b></td><td><b>${fmtN(rowsKeys.reduce((a, x) => a + sumVals(st[cat][m][x]), 0))}</b></td>${years.map(y => `<td><b>${fmtN(rowsKeys.reduce((a, x) => a + yvOf(st[cat][m][x], y), 0))}</b></td>`).join('')}</tr></tbody></table></div>`;
+      return `<tr><td>${esc(x)}</td><td class="totCol">${fmtN(sumVals(r))}</td>${years.map(y => `<td>${fmtN(yv(r, y))}</td>`).join('')}</tr>`;
+    }).join('')}<tr class="tot"><td><b>합계</b></td><td class="totCol"><b>${fmtN(rowsKeys.reduce((a, x) => a + sumVals(st[cat][m][x]), 0))}</b></td>${years.map(y => `<td><b>${fmtN(rowsKeys.reduce((a, x) => a + yvOf(st[cat][m][x], y), 0))}</b></td>`).join('')}</tr></tbody></table></div>`;
   };
   const yearCard = `<div class="card pgSec"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0;font-size:16px">${ST_UI.y === 'pages' ? '쪽수' : '권수'}보기 (단계·연도별)</h3>${metricBtns('y')}</div>
     <div class="yGrid">${yTable('kbook', '한글책', '#6fa86e')}${yTable('ebook', '영어책', '#6f93cf')}</div></div>`;
@@ -3414,12 +3502,7 @@ function renderBookStat(){
   const sum = (label, v) => `<div class="bsSum"><span class="mini">${label}</span><b>${v}</b></div>`;
   $('v-bookstat').innerHTML = `
     ${statCards()}
-    <div class="card">
-      <div class="bsSums">
-        ${sum('한글책', cnt('kbook') + '권')}${sum('영어책', cnt('ebook') + '권')}${sum('영어영상', cnt('videos') + '편')}
-        ${sum('총 쪽수', pages.toLocaleString('ko-KR') + '쪽')}${sum('시리즈 묶음', seriesGroups.size + '개')}${sum('평균 평점', avgSc === '-' ? '-' : avgSc + '점')}
-      </div>
-    </div>`;
+`;
 }
 $('v-bookstat').addEventListener('click', e => {
   const mc = e.target.closest('[data-mc]');
