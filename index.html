@@ -358,7 +358,9 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 /* 검색창과 바코드 버튼: 같은 줄, 같은 높이 */
 .searchRow{display:flex;align-items:center;gap:8px}
 .searchRow .listSearch{flex:1;min-width:0;width:auto;height:42px;box-sizing:border-box;margin:0}
-.searchRow .bcBtn{height:42px;box-sizing:border-box;padding:0 16px;margin:0;flex:none;line-height:1}
+.searchRow .bcBtn{height:42px;box-sizing:border-box;padding:0 12px;margin:0;flex:none;line-height:1}
+.bcBtn svg{display:block}
+.bookBar{margin:0 0 10px}
 /* 주간 결과분석: 주간 합계·일평균·계획·달성률 칸을 합계 행과 같은 배경색으로 */
 .anaT.wk tr:not(.sub):not(.tot) td:nth-child(n+9){background:var(--sub)}
 .dvDate{font-weight:700;background:var(--sub);padding:8px 12px;border-radius:10px;margin:12px 0 6px}
@@ -385,6 +387,7 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 </nav>
 
 <main id="app" hidden>
+  <div id="bookBar" class="bookBar" hidden><div class="searchRow"><button class="primary bcBtn" id="bookBc" type="button" aria-label="바코드로 찾기"><svg viewBox="0 0 24 24" width="24" height="22" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="1" y="1" width="2" height="22"/><rect x="5" y="1" width="1" height="22"/><rect x="8" y="1" width="3" height="22"/><rect x="13" y="1" width="1" height="22"/><rect x="16" y="1" width="2" height="22"/><rect x="20" y="1" width="3" height="22"/></g></svg></button><input class="listSearch" id="bookQ" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" autocomplete="off"></div></div>
   <div id="subnav" class="subnav" hidden></div>
   <section id="v-home" hidden></section>
   <section id="v-day" hidden></section>
@@ -938,6 +941,7 @@ function setView(v){
   view = v;
   const m = menuOf(v), sub = $('subnav');
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.m === m);
+  $('bookBar').hidden = !(m === 'book' && v !== 'shelf');
   sub.hidden = MENU[m].subs.length < 2;
   sub.innerHTML = MENU[m].subs.map(([s, l]) => `<button data-v="${s}" aria-selected="${s === v}">${l}</button>`).join('');
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'v-' + v;
@@ -2132,7 +2136,6 @@ function renderItems(cat){
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${selMode[cat] ? `<button class="sm" data-iadd="selcancel">취소</button><button class="sm primary" data-iadd="seldel" id="selDelBtn" ${selIds[cat].size ? '' : 'disabled'}>선택 삭제 (${selIds[cat].size})</button>` : `<button class="sm btnSame" data-iadd="selmode">선택삭제</button>`}
       <button class="primary sm btnSame" data-iadd="manual">직접 추가</button></div>
-    <div class="searchRow">${cat !== 'videos' ? '<button class="primary bcBtn" data-iadd="scan">바코드</button>' : ''}<input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}"></div>
     <div id="lst-${cat}" style="margin-top:12px"></div>`;
   renderList(cat);
 }
@@ -2206,14 +2209,14 @@ function buildUnits(list){
 function unitCard(cat, u, idx){
   if (u.type === 'item') {
     const x = u.item;
-    return `<div class="bkS" data-open="${esc(x.id)}" role="button" tabindex="0">
+    return `<div class="bkS" data-ccat="${cat}" data-open="${esc(x.id)}" role="button" tabindex="0">
       <div class="coverWrap"><div class="cv" data-cov="${esc(x.cover||'')}">표지 없음</div></div>
       <div class="bdS"><div class="stgRow"><span class="tag">${esc(curEff?.get(x.id) ?? x.stage ?? '-')}</span>${x.home ? HOME_ICON : ''}</div><b>${esc(x.title||'')}</b>${x.memo ? `<span class="mini memoS">${esc(x.memo)}</span>` : ''}</div>${markHtml(cat, x.id, idx, false)}
     </div>`;
   }
   const n = u.items.length, rd = u.items.filter(x => isRead(cat, x.id, idx)).length, covers = u.items.slice(0, 3);
   const mk = u.items.map(x => markOf(cat, x.id, idx));
-  return `<div class="bkS" data-series="${esc(u.name)}" role="button" tabindex="0">
+  return `<div class="bkS" data-ccat="${cat}" data-series="${esc(u.name)}" role="button" tabindex="0">
     <div class="coverWrap"><div class="stk">${[0,1,2].map(i => { const c = covers[i]; return c ? `<div class="stkL" style="left:${3 + (2-i)*12}%;top:${3 + (2-i)*8}%;z-index:${3-i}" data-cov="${esc(c.cover||'')}"></div>` : ''; }).join('')}</div><span class="serCount">${rd}/${n}</span></div>
     <div class="bdS"><span class="tag">${esc(curEff?.get(u.items[0].id) ?? covers[0]?.stage ?? '-')}</span><b>${esc(u.name)}</b><span class="mini">${n}권</span></div>${mk.every(m => m === 'read') ? '<span class="doneMark" aria-label="시리즈 완독">✓</span>' : mk.every(Boolean) ? '<span class="doneMark listen" aria-label="시리즈 집중듣기 완료">♪</span>' : ''}
   </div>`;
@@ -2230,8 +2233,30 @@ function stageMap(list){
   return m;
 }
 let curEff = null;
+// 책나무 통합 검색: 한글책·영어책·영어영상·수학문제집을 한꺼번에 찾아요 (분류별로 나눠서 보여줘요)
+let bookQ = '';
+const BOOK_CATS = ['kbook','ebook','videos','math'];
+const SEARCH_SHOW_MAX = 120;
+function searchHtml(q){
+  const idx = readIndex(), needle = looseT(q.toLowerCase());
+  let total = 0, shown = 0, secs = '';
+  for (const cat of BOOK_CATS) {
+    const list = Object.values(items[cat] || {}).sort(cmpItems);
+    const hit = list.filter(x => looseT([x.title, x.alias, x.stage, x.series, seriesName(x), x.memo, x.author].join(' ')).includes(needle));
+    if (!hit.length) continue;
+    total += hit.length;
+    curEff = stageMap(list);
+    const us = buildUnits(hit).slice(0, Math.max(0, SEARCH_SHOW_MAX - shown));
+    shown += us.length;
+    secs += `<h3 class="sub" style="margin:14px 0 6px">${CATS[cat]} · ${hit.length}권</h3><div class="gridS">${us.map(u => unitCard(cat, u, idx)).join('')}</div>`;
+  }
+  if (!total) return '<p class="mini">검색 결과가 없어요.</p>';
+  const more = total > shown ? ` (처음 ${shown}개만 보여요. 검색어를 더 자세히 써 주세요)` : '';
+  return `<p class="mini">검색 결과 ${total}권 (전체 분류)${more}</p>${secs}`;
+}
 function renderList(cat){
   const st = listState[cat], out = $('lst-' + cat);
+  if (bookQ.trim()) { out.innerHTML = searchHtml(bookQ.trim()); hydrateCovers(out); return; }
   const list = Object.values(items[cat] || {}).sort(cmpItems);
   const idx = readIndex(), q = st.q.trim().toLowerCase();
   const eff = stageMap(list); curEff = eff;
@@ -2490,12 +2515,12 @@ function openItemDetail(cat, id, back){
     if (e.target.dataset.q !== undefined) { listState[cat].q = e.target.value; listState[cat].page = 1; renderList(cat); }
   });
   sec.addEventListener('click', e => {
-    if (selMode[cat] && !e.target.closest('[data-pg],[data-iadd]')) {
+    if (selMode[cat] && !bookQ.trim() && !e.target.closest('[data-pg],[data-iadd]')) {
       const card = e.target.closest('[data-open],[data-series]');
       if (card) return toggleSel(cat, card);
     }
-    const se = e.target.closest('[data-series]'); if (se) return openSeries(cat, se.dataset.series);
-    const o = e.target.closest('[data-open]'); if (o) return openItemDetail(cat, o.dataset.open);
+    const se = e.target.closest('[data-series]'); if (se) return openSeries(se.dataset.ccat || cat, se.dataset.series);
+    const o = e.target.closest('[data-open]'); if (o) return openItemDetail(o.dataset.ccat || cat, o.dataset.open);
     const st = e.target.closest('[data-stage]'); if (st) { const s = st.dataset.stage; /* 같은 단계를 다시 눌러도 그 단계 목록을 그대로 보여줘요 */ listState[cat].stage = s; listState[cat].page = 1; return renderList(cat); }
     if (e.target.closest('[data-back]')) { listState[cat].stage = null; listState[cat].page = 1; return renderList(cat); }
     const pg = e.target.closest('[data-pg]');
@@ -2513,10 +2538,14 @@ function openItemDetail(cat, id, back){
   sec.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
     const o = e.target.closest('[data-open],[data-series]'); if (!o) return;
-    if (o.dataset.series !== undefined) openSeries(cat, o.dataset.series); else openItemDetail(cat, o.dataset.open);
+    if (o.dataset.series !== undefined) openSeries(o.dataset.ccat || cat, o.dataset.series); else openItemDetail(o.dataset.ccat || cat, o.dataset.open);
   });
 });
 
+// 책나무 통합 검색창: 입력하면 네 분류를 한꺼번에 찾아요
+$('bookQ').addEventListener('input', e => { bookQ = e.target.value; for (const c of BOOK_CATS) listState[c].page = 1; render(); });
+// 바코드 버튼: 지금 보고 있는 분류에 추가해요 (영어영상 화면에서는 한글책)
+$('bookBc').onclick = () => openBarcodeFind(BOOK_CATS.includes(view) && view !== 'videos' ? view : 'kbook', true);
 // 입력 칸마다 × 버튼: 눌러서 그 칸의 글씨를 한 번에 지워요.
 function addClearButtons(root){
   root.querySelectorAll('label').forEach(l => {
