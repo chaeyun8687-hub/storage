@@ -147,8 +147,9 @@ tr.tot td{background:var(--sub);font-weight:700}
 .detailTop{display:flex;gap:12px;align-items:flex-start;margin-bottom:6px}
 .coverPick{display:flex;gap:12px;align-items:flex-start}
 .listSearch{width:100%}
-.stageList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
-.stageBtn{display:flex;justify-content:space-between;align-items:center;min-height:52px;text-align:left;gap:6px}
+.btnSame{min-width:104px;justify-content:center}
+.stageList{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:4px}
+.stageBtn{display:flex;justify-content:space-between;align-items:center;min-height:52px;text-align:left;gap:6px;flex:0 0 auto;min-width:112px}
 .coverWrap{position:relative}
 .doneMark{position:absolute;bottom:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--pink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5}
 .doneMark.inline{position:static;flex:none;width:24px;height:24px}
@@ -1246,13 +1247,13 @@ function renderDay(){
         <p class="mini" style="margin-top:10px">오늘 합계 <b style="color:var(--ink)">${fmtHM(total)}</b> · 계획 ${fmtHM(tp)} · 달성률 ${pct(total,tp)}%</p>
       </div>
     </div>
-    ${dayView ? dayTabs() + (dayTab === 'subj' ? subjViewHtml() : dayViewHtml(ds, d)) : `${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
+    ${dayView ? dayTabs() + (dayTab === 'subj' ? subjViewHtml() : dayViewHtml(ds, d)) : `<div class="row saveRow" style="margin:0 0 8px"><button class="primary" id="dSave">입력</button></div>${DAY_S.map(([k,n]) => subjCard(ds,k,n,d)).join('')}
     <article class="card">
       <h3 class="sub" style="margin-top:0">오늘 메모</h3>
       <textarea data-note="memo" placeholder="오늘 메모">${esc((d.n||{}).memo || '')}</textarea>
       ${photoBlock(ds, 'z')}
     </article>
-    <div class="row saveRow"><button class="primary" id="dSave">입력</button></div>`}
+`}
     <div id="anaBox"></div>`;
   // 분석 표는 화면이 먼저 뜬 뒤에 그려서 입력 화면이 빨리 보이게 해요
   requestAnimationFrame(() => { const ab = $('anaBox'); if (ab && ab.isConnected) ab.innerHTML = analysisHtml(ds); });
@@ -1886,19 +1887,30 @@ $('v-week').addEventListener('click', e => {
 });
 
 /* ---------- 월별 ---------- */
+// 2025년 3~12월 월별 일평균 (잠수네 학습노트 기준, 분)
+const AVG_2025 = {
+  l:   {3:13,4:52,5:45,6:59,7:50,8:55,9:51,10:48,11:52,12:53},
+  f:   {4:16,5:22,6:28,7:30,8:36,9:37,10:32,11:38,12:37},
+  e:   {4:15,5:22,6:27,7:21,8:26,9:30,10:21,11:32,12:33},
+  eng: {3:14,4:83,5:89,6:114,7:101,8:118,9:118,10:102,11:122,12:122},
+  k:   {3:31,4:47,5:30,6:25,7:35,8:46,9:24,10:33,11:60,12:56},
+  m:   {3:22,4:19,5:13,6:22,7:15,8:22,9:13,10:10,11:23,12:25},
+  all: {3:89,4:155,5:137,6:162,7:153,8:186,9:155,10:144,11:205,12:203}
+};
 function renderMonth(){
-  const avg = (m, ks) => {
+  const avg = (m, ks, ck) => {
+    if (yr === 2025 && m >= 3 && AVG_2025[ck]) return AVG_2025[ck][m] || 0;
     const key = `${yr}-${pad(m)}`, n = new Date(yr, m, 0).getDate();
     let s = 0; for (const ds in days) if (ds.startsWith(key)) for (const k of ks) s += num(days[ds][k]);
     return Math.round(s / n);
   };
   const rows = [...S.slice(0,3).map(([k,n]) => [n,[k],0]), ['영어 소계', ENG, 1], ...S.slice(3).map(([k,n]) => [n,[k],0]), ['총시간', [...ENG,...OTH], 1]];
   let h = `<thead><tr><th>구분</th>${[...Array(12)].map((_,i) => `<th>${i+1}월</th>`).join('')}</tr></thead><tbody>`;
-  for (const [n, ks, tot] of rows) h += `<tr class="${tot?'tot':''}"><td>${n}</td>${[...Array(12)].map((_,i) => `<td>${fmtHM(avg(i+1,ks))}</td>`).join('')}</tr>`;
+  for (const [n, ks, tot] of rows) { const ck = n === '총시간' ? 'all' : n === '영어 소계' ? 'eng' : ks[0]; h += `<tr class="${tot?'tot':''}"><td>${n}</td>${[...Array(12)].map((_,i) => `<td>${fmtHM(avg(i+1,ks,ck))}</td>`).join('')}</tr>`; }
   $('v-month').innerHTML = `
     <div class="dayNav"><button class="sm" data-yn="-1">◀</button><h2>${yr}년 월별 일평균</h2><button class="sm" data-yn="1">▶</button></div>
     <div class="tbl"><table>${h}</tbody></table></div>
-    <p class="mini">월별 일평균 = 그 달 기록 합계 ÷ 그 달 날수.</p>`;
+    <p class="mini">월별 일평균 = 그 달 기록 합계 ÷ 그 달 날수.${yr === 2025 ? ' 2025년 3~12월은 잠수네 학습노트의 일평균 숫자예요.' : ''}</p>`;
 }
 $('v-month').addEventListener('click', e => { const b = e.target.closest('[data-yn]'); if (b) { yr += Number(b.dataset.yn); renderMonth(); } });
 
@@ -2076,8 +2088,8 @@ function renderItems(cat){
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
       ${cat !== 'videos' ? '<button class="primary bcBtn" data-iadd="1">바코드로 추가</button>' : ''}
       ${cat !== 'videos' ? '<button class="bcBtn" data-iadd="find">바코드로 찾기</button>' : ''}
-      ${selMode[cat] ? `<button class="sm" data-iadd="selcancel">취소</button><button class="sm primary" data-iadd="seldel" id="selDelBtn" ${selIds[cat].size ? '' : 'disabled'}>선택 삭제 (${selIds[cat].size})</button>` : `<button class="sm" data-iadd="selmode">선택삭제</button>`}
-      <button data-iadd="manual">직접 추가</button></div>
+      ${selMode[cat] ? `<button class="sm" data-iadd="selcancel">취소</button><button class="sm primary" data-iadd="seldel" id="selDelBtn" ${selIds[cat].size ? '' : 'disabled'}>선택 삭제 (${selIds[cat].size})</button>` : `<button class="sm btnSame" data-iadd="selmode">선택삭제</button>`}
+      <button class="primary sm btnSame" data-iadd="manual">직접 추가</button></div>
     <input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}">
     <div id="lst-${cat}" style="margin-top:12px"></div>`;
   renderList(cat);
@@ -2442,7 +2454,7 @@ function openItemDetail(cat, id, back){
     }
     const se = e.target.closest('[data-series]'); if (se) return openSeries(cat, se.dataset.series);
     const o = e.target.closest('[data-open]'); if (o) return openItemDetail(cat, o.dataset.open);
-    const st = e.target.closest('[data-stage]'); if (st) { const s = st.dataset.stage; listState[cat].stage = listState[cat].stage === s ? null : s; listState[cat].page = 1; return renderList(cat); }
+    const st = e.target.closest('[data-stage]'); if (st) { const s = st.dataset.stage; /* 같은 단계를 다시 눌러도 그 단계 목록을 그대로 보여줘요 */ listState[cat].stage = s; listState[cat].page = 1; return renderList(cat); }
     if (e.target.closest('[data-back]')) { listState[cat].stage = null; listState[cat].page = 1; return renderList(cat); }
     const pg = e.target.closest('[data-pg]');
     if (pg && !pg.disabled) { listState[cat].page = Number(pg.dataset.pg); renderList(cat); return $('lst-' + cat)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -3226,7 +3238,7 @@ function collectStats(){
   }
   // 2025년 칸은 연도별 캡처 숫자로 바꿔요 (그 해의 일일기록은 무시해요). 키는 '2025'로 둬요.
   for (const cat of ['kbook','ebook']) for (const m of ['pages','books']) {
-    for (const stg of Object.keys(out[cat][m])) for (const ym of Object.keys(out[cat][m][stg])) if (ym.startsWith('2025')) delete out[cat][m][stg][ym];
+    for (const stg of Object.keys(out[cat][m])) for (const ym of Object.keys(out[cat][m][stg])) if (syOf(ym) === 2025) delete out[cat][m][stg][ym];
     const cap = capYData()[cat]?.[m] || {};
     for (const stg of Object.keys(cap)) if (cap[stg][2025]) (out[cat][m][stg] ||= {})['2025'] = cap[stg][2025];
   }
@@ -3235,17 +3247,19 @@ function collectStats(){
 const sumVals = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const fmtN = v => v ? v.toLocaleString('ko-KR') : '-';
 const metricBtns = sec => `<div class="row" style="margin:0 0 8px"><button type="button" class="sm ${ST_UI[sec] === 'pages' ? 'primary' : ''}" data-sec="${sec}" data-smet="pages">쪽수</button><button type="button" class="sm ${ST_UI[sec] === 'books' ? 'primary' : ''}" data-sec="${sec}" data-smet="books">권수</button></div>`;
-const yvOf = (r, y) => Object.keys(r || {}).filter(ym => ym.startsWith(y)).reduce((a, ym) => a + r[ym], 0);
+// 학년도: 3월~다음해 2월을 한 해로 봐요 (예: 2027년 1·2월 → 2026 초5)
+const syOf = k => k.length === 4 ? Number(k) : (Number(k.slice(5,7)) >= 3 ? Number(k.slice(0,4)) : Number(k.slice(0,4)) - 1);
+const yvOf = (r, y) => Object.keys(r || {}).filter(ym => syOf(ym) === Number(y)).reduce((a, ym) => a + r[ym], 0);
 function statCards(){
   const st = collectStats();
   const yms = Object.values(st).flatMap(o => Object.values(o).flatMap(m => Object.values(m).flatMap(r => Object.keys(r))));
   const now = new Date(), nowYm = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
   // 연도별 표
-  const years = [...new Set(yms.map(x => x.slice(0,4)).concat(['2025','2026','2027','2028','2029']))].sort();
+  const years = [...new Set(yms.map(x => String(syOf(x))).concat(['2025','2026','2027','2028','2029']))].sort();
   const yTable = (cat, label, color) => {
     const m = ST_UI.y, base = cat === 'kbook' ? KBASE : EBASE;
     const rowsKeys = [...base, ...Object.keys(st[cat][m]).filter(x => !base.includes(x)).sort()];
-    const yv = (r, y) => Object.keys(r || {}).filter(ym => ym.startsWith(y)).reduce((a, ym) => a + r[ym], 0);
+    const yv = yvOf;
     return `<div class="tbl"><table class="pgT"><thead><tr><th style="background:${color};color:#fff">${label}</th><th>총 ${m === 'pages' ? '쪽수' : '권수'}</th>${years.map(y => `<th>${y}<br><span class="mini">${gradeOf(Number(y))}</span></th>`).join('')}</tr></thead><tbody>${rowsKeys.map(x => {
       const r = st[cat][m][x];
       return `<tr><td>${esc(x)}</td><td>${fmtN(sumVals(r))}</td>${years.map(y => `<td>${fmtN(yv(r, y))}</td>`).join('')}</tr>`;
