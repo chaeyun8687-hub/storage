@@ -364,6 +364,8 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 .bookBar{margin:0 0 10px}
 .pgT .totCol{background:#ebebeb}
 .serRow.hitRow{border:3px solid var(--pink);background:var(--pinkbg);box-shadow:0 0 0 2px var(--pinkbg)}
+/* 휴대폰: 입력칸 글자가 16px보다 작으면 터치할 때 화면이 확대되므로 16px로 맞춰요 */
+@media (max-width:640px){input,select,textarea{font-size:16px}}
 .thForm{display:flex;gap:8px;align-items:flex-end;flex-wrap:nowrap}
 .thForm label{display:flex;flex-direction:column;gap:3px;min-width:0}
 .thForm label:nth-child(1),.thForm label:nth-child(2){flex:1.3 1 0}
