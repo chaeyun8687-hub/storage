@@ -355,6 +355,10 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 /* 바코드 버튼: PC에서는 숨기고 모바일에서만 보여요 */
 .bcBtn{display:none}
 @media (max-width:640px){.bcBtn{display:inline-block}}
+/* 검색창과 바코드 버튼: 같은 줄, 같은 높이 */
+.searchRow{display:flex;align-items:center;gap:8px}
+.searchRow .listSearch{flex:1;min-width:0;width:auto;height:42px;box-sizing:border-box;margin:0}
+.searchRow .bcBtn{height:42px;box-sizing:border-box;padding:0 16px;margin:0;flex:none;line-height:1}
 /* 주간 결과분석: 주간 합계·일평균·계획·달성률 칸을 합계 행과 같은 배경색으로 */
 .anaT.wk tr:not(.sub):not(.tot) td:nth-child(n+9){background:var(--sub)}
 .dvDate{font-weight:700;background:var(--sub);padding:8px 12px;border-radius:10px;margin:12px 0 6px}
@@ -2126,10 +2130,9 @@ function renderItems(cat){
   const box = $('v-' + cat);
   box.innerHTML = `
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:20px" class="grow">${CATS[cat]}</h2>
-      ${cat !== 'videos' ? '<button class="primary bcBtn" data-iadd="scan">바코드</button>' : ''}
       ${selMode[cat] ? `<button class="sm" data-iadd="selcancel">취소</button><button class="sm primary" data-iadd="seldel" id="selDelBtn" ${selIds[cat].size ? '' : 'disabled'}>선택 삭제 (${selIds[cat].size})</button>` : `<button class="sm btnSame" data-iadd="selmode">선택삭제</button>`}
       <button class="primary sm btnSame" data-iadd="manual">직접 추가</button></div>
-    <input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}">
+    <div class="searchRow">${cat !== 'videos' ? '<button class="primary bcBtn" data-iadd="scan">바코드</button>' : ''}<input class="listSearch" data-q="${cat}" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" value="${esc(listState[cat].q)}"></div>
     <div id="lst-${cat}" style="margin-top:12px"></div>`;
   renderList(cat);
 }
