@@ -357,7 +357,8 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 @media (max-width:640px){.bcBtn{display:inline-block}}
 /* 검색창과 바코드 버튼: 같은 줄, 같은 높이 */
 .searchRow{display:flex;align-items:center;gap:8px}
-.searchRow .listSearch{flex:1;min-width:0;width:auto;height:42px;box-sizing:border-box;margin:0}
+.searchRow .fWrap{flex:1;min-width:0;display:block}
+.searchRow .listSearch{width:100%;height:42px;box-sizing:border-box;margin:0}
 .searchRow .bcBtn{height:42px;box-sizing:border-box;padding:0 12px;margin:0;flex:none;line-height:1}
 .bcBtn svg{display:block}
 .bookBar{margin:0 0 10px}
@@ -387,7 +388,7 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 </nav>
 
 <main id="app" hidden>
-  <div id="bookBar" class="bookBar" hidden><div class="searchRow"><button class="primary bcBtn" id="bookBc" type="button" aria-label="바코드로 찾기"><svg viewBox="0 0 24 24" width="24" height="22" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="1" y="1" width="2" height="22"/><rect x="5" y="1" width="1" height="22"/><rect x="8" y="1" width="3" height="22"/><rect x="13" y="1" width="1" height="22"/><rect x="16" y="1" width="2" height="22"/><rect x="20" y="1" width="3" height="22"/></g></svg></button><input class="listSearch" id="bookQ" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" autocomplete="off"></div></div>
+  <div id="bookBar" class="bookBar" hidden><div class="searchRow"><input class="listSearch" id="bookQ" placeholder="검색 (제목·단계·시리즈·글쓴이·메모)" autocomplete="off"><button class="primary bcBtn" id="bookBc" type="button" aria-label="바코드로 찾기"><svg viewBox="0 0 24 24" width="24" height="22" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="1" y="1" width="2" height="22"/><rect x="5" y="1" width="1" height="22"/><rect x="8" y="1" width="3" height="22"/><rect x="13" y="1" width="1" height="22"/><rect x="16" y="1" width="2" height="22"/><rect x="20" y="1" width="3" height="22"/></g></svg></button></div></div>
   <div id="subnav" class="subnav" hidden></div>
   <section id="v-home" hidden></section>
   <section id="v-day" hidden></section>
