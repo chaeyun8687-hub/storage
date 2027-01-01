@@ -511,8 +511,7 @@ const CAP_SEED = {
     }
   }
 };
-let CAPTURES = null;   // 설정에 저장한 집계표 (없으면 CAP_SEED)
-const capData = () => CAPTURES || CAP_SEED;
+const capData = () => CAP_SEED;
 // 연도별 집계표 캡처(2025년 숫자). 2026년은 월별 캡처의 합계를 그대로 써요.
 const CAPY_SEED = {
   kbook: {
@@ -520,12 +519,17 @@ const CAPY_SEED = {
     books: { JK9: {2025:2}, JK8: {2025:2}, JK7: {2025:37}, JK6: {2025:111}, JK5: {2025:58}, JK4: {2025:151}, JK3: {2025:63}, JK2: {2025:7}, 'JK-': {2025:5} }
   },
   ebook: {
-    pages: { J5: {2025:80}, J4: {2025:4997}, J3: {2025:22665}, J2: {2025:49791}, J1: {2025:5521} },
+    pages: {
+      J5: {'2025-11':56,'2026-02':24},
+      J4: {'2025-05':61,'2025-06':360,'2025-07':64,'2025-08':122,'2025-09':446,'2025-10':517,'2025-11':449,'2025-12':428,'2026-01':732,'2026-02':1754},
+      J3: {'2025-03':16,'2025-04':464,'2025-05':1847,'2025-06':859,'2025-07':826,'2025-08':1936,'2025-09':2502,'2025-10':1400,'2025-11':2702,'2025-12':3943,'2026-01':3323,'2026-02':2335},
+      J2: {'2025-03':16,'2025-04':1782,'2025-05':1558,'2025-06':3723,'2025-07':6456,'2025-08':5523,'2025-09':8268,'2025-10':4310,'2025-11':4571,'2025-12':5096,'2026-01':4171,'2026-02':3570},
+      J1: {'2025-06':2134,'2025-07':992,'2025-08':488,'2025-09':200,'2025-10':409,'2025-11':133,'2025-12':208,'2026-01':227,'2026-02':700}
+    },
     books: { J5: {2025:3}, J4: {2025:108}, J3: {2025:818}, J2: {2025:2004}, J1: {2025:378} }
   }
 };
-let CAPY = null;
-const capYData = () => CAPY || CAPY_SEED;
+const capYData = () => CAPY_SEED;
 async function loadAll(){
   const [d, i, p] = await Promise.all([
     fetchAllRows('days', ['date']),
@@ -537,8 +541,6 @@ async function loadAll(){
   items = { kbook:{}, ebook:{}, videos:{}, math:{} };
   for (const r of i.data || []) (items[r.category] ||= {})[r.id] = { id:r.id, ...(r.data||{}) };
   if (p.data?.data) plan = { ...plan, ...p.data.data };
-  CAPTURES = await getSetting('readCaptures').catch(() => null);
-  CAPY = await getSetting('readCapturesYear').catch(() => null);
   loaded = true;
 }
 
@@ -1898,9 +1900,13 @@ const AVG_2025 = {
   all: {3:89,4:155,5:137,6:162,7:153,8:186,9:155,10:144,11:205,12:203}
 };
 function renderMonth(){
+  // 이번 달은 오늘까지의 날수로 나눠요. 지난 달은 그 달 전체, 아직 오지 않은 달은 비워 둬요.
+  const today = new Date(), tY = today.getFullYear(), tM = today.getMonth() + 1;
+  const daysFor = m => (yr < tY || (yr === tY && m < tM)) ? new Date(yr, m, 0).getDate() : (yr === tY && m === tM) ? today.getDate() : 0;
   const avg = (m, ks, ck) => {
     if (yr === 2025 && m >= 3 && AVG_2025[ck]) return AVG_2025[ck][m] || 0;
-    const key = `${yr}-${pad(m)}`, n = new Date(yr, m, 0).getDate();
+    const key = `${yr}-${pad(m)}`, n = daysFor(m);
+    if (!n) return 0;
     let s = 0; for (const ds in days) if (ds.startsWith(key)) for (const k of ks) s += num(days[ds][k]);
     return Math.round(s / n);
   };
@@ -1910,7 +1916,7 @@ function renderMonth(){
   $('v-month').innerHTML = `
     <div class="dayNav"><button class="sm" data-yn="-1">◀</button><h2>${yr}년 월별 일평균</h2><button class="sm" data-yn="1">▶</button></div>
     <div class="tbl"><table>${h}</tbody></table></div>
-    <p class="mini">월별 일평균 = 그 달 기록 합계 ÷ 그 달 날수.${yr === 2025 ? ' 2025년 3~12월은 잠수네 학습노트의 일평균 숫자예요.' : ''}</p>`;
+    <p class="mini">월별 일평균 = 그 달 기록 합계 ÷ 그 달 날수 (이번 달은 오늘까지의 날수).${yr === 2025 ? ' 2025년 3~12월은 잠수네 학습노트의 일평균 숫자예요.' : ''}</p>`;
 }
 $('v-month').addEventListener('click', e => { const b = e.target.closest('[data-yn]'); if (b) { yr += Number(b.dataset.yn); renderMonth(); } });
 
@@ -3215,6 +3221,7 @@ function collectStats(){
   for (const ds of Object.keys(days)) for (const [k] of DAY_S) {
     if (!['k','e','f'].includes(k)) continue;
     for (const en of matList(ds, k)) {
+      if (en.s !== 'done') continue;   // 읽는 중인 기록은 통계에 넣지 않아요
       const pages = pagesRead(en, ds); if (!pages) continue;
       const cat = en.ref ? en.ref.split(':')[0] : SRC[k];
       if (cat !== 'kbook' && cat !== 'ebook') continue;
@@ -3240,7 +3247,7 @@ function collectStats(){
   for (const cat of ['kbook','ebook']) for (const m of ['pages','books']) {
     for (const stg of Object.keys(out[cat][m])) for (const ym of Object.keys(out[cat][m][stg])) if (syOf(ym) === 2025) delete out[cat][m][stg][ym];
     const cap = capYData()[cat]?.[m] || {};
-    for (const stg of Object.keys(cap)) if (cap[stg][2025]) (out[cat][m][stg] ||= {})['2025'] = cap[stg][2025];
+    for (const stg of Object.keys(cap)) for (const [key, v] of Object.entries(cap[stg])) if (v) (out[cat][m][stg] ||= {})[key] = v;
   }
   return out;
 }
@@ -4221,46 +4228,12 @@ async function downloadBackup(msg){
   const books = body.items.length, dayN = body.days.length;
   msg.textContent = `백업 파일을 받았어요. 일일기록 ${dayN}일, 책나무 ${books}권, 설정 ${body.settings.length}개.` + (sh.error ? ' (shelf_books 표는 읽지 못해 빼고 받았어요)' : '');
 }
-function capGridHtml(cat, m){
-  const cap = capData()[cat]?.[m] || {};
-  const rows = cat === 'kbook' ? [...KBASE, 'JK-'] : EBASE;
-  const MO = [3,4,5,6,7,8,9,10,11,12];
-  return `<table class="pgT"><thead><tr><th>단계</th>${MO.map(mo => `<th>${mo}월</th>`).join('')}<th>계</th></tr></thead><tbody>${rows.map(x => {
-    const r = cap[x] || {};
-    const tot = MO.reduce((a, mo) => a + (Number(r[mo]) || 0), 0);
-    return `<tr><td>${esc(x)}</td>${MO.map(mo => `<td><input type="number" min="0" inputmode="numeric" data-cs="${esc(x)}" data-cm="${mo}" value="${r[mo] ?? ''}" style="width:5.5em"></td>`).join('')}<td><b>${fmtN(tot)}</b></td></tr>`;
-  }).join('')}</tbody></table>`;
-}
-$('v-settings').addEventListener('change', e => {
-  if (e.target.id !== 'capSel') return;
-  const parts = e.target.value.split('|');
-  $('capBox').innerHTML = parts[0] === 'y' ? capYearGridHtml(parts[1], parts[2]) : capGridHtml(parts[0], parts[1]);
-  $('capMsg').textContent = '';
-});
-$('v-settings').addEventListener('click', async e => {
-  if (e.target.id !== 'capSave') return;
-  const parts = $('capSel').value.split('|');
-  const yearMode = parts[0] === 'y';
-  const [cat, m] = yearMode ? parts.slice(1) : parts;
-  const next = JSON.parse(JSON.stringify(yearMode ? capYData() : capData()));
-  next[cat] ||= {}; next[cat][m] = {};
-  if (yearMode) $('capBox').querySelectorAll('input[data-cy]').forEach(inp => { const v = Number(inp.value); if (v) (next[cat][m][inp.dataset.cy] ||= {})[2025] = v; });
-  else $('capBox').querySelectorAll('input[data-cs]').forEach(inp => { const v = Number(inp.value); if (v) (next[cat][m][inp.dataset.cs] ||= {})[inp.dataset.cm] = v; });
-  $('capMsg').textContent = '저장 중…';
-  if (await putSetting(yearMode ? 'readCapturesYear' : 'readCaptures', next) === false) { $('capMsg').textContent = ''; return; }
-  if (yearMode) CAPY = next; else CAPTURES = next;
-  $('capMsg').textContent = '저장했어요. 통계 › 읽은 책 분석에 반영돼요.';
-});
 function renderSettings(){
   $('v-settings').innerHTML = `
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">백업 파일 받기</h2>
       <p class="mini" style="margin:0 0 10px">일일기록, 책나무, 엄마책갈피 등 기록을 날짜가 붙은 JSON 파일 하나로 받아요. 사진은 들어 있지 않아요. 큰 작업 전에 받아 두세요.</p>
       <button class="sm primary" id="backupBtn">백업 파일 받기</button>
       <p class="msg" id="backupMsg"></p></div>
-    <div class="card"><h2 style="margin:0 0 8px;font-size:19px">읽은 책 집계표 (캡처 기준)</h2>
-      <p class="mini" style="margin:0 0 10px">캡처한 집계표의 숫자를 2026년 3~12월 칸에 넣어요. 통계 › 읽은 책 분석의 월별 표에서 2026년은 이 숫자로 보이고, 2027년부터는 일일기록으로 집계해요. 숫자를 고친 뒤 표마다 저장하세요.</p>
-      <div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><select id="capSel"><option value="kbook|pages">한글책 쪽수 (월별)</option><option value="kbook|books">한글책 권수 (월별)</option><option value="ebook|pages">영어책 쪽수 (월별)</option><option value="ebook|books">영어책 권수 (월별)</option><option value="y|kbook|pages">한글책 쪽수 (연도별)</option><option value="y|kbook|books">한글책 권수 (연도별)</option><option value="y|ebook|pages">영어책 쪽수 (연도별)</option><option value="y|ebook|books">영어책 권수 (연도별)</option></select><button class="sm primary" id="capSave">이 표 저장</button><span class="mini" id="capMsg"></span></div>
-      <div class="tbl" id="capBox">${capGridHtml('kbook', 'pages')}</div></div>
     <div class="card"><h2 style="margin:0 0 8px;font-size:19px">쪽수 없는 도서 찾기</h2>
       <p class="mini" style="margin:0 0 10px">책나무의 한글책·영어책 중 쪽수를 입력하지 않은 책을 모아 보여줘요. 제목을 누르면 책 정보를 고칠 수 있어요.</p>
       <button class="sm" id="nopBtn">목록 보기</button>
