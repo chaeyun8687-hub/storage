@@ -3266,7 +3266,8 @@ function collectStats(){
   }
   // 2026년 칸은 캡처 집계표 숫자로 바꿔요 (그 해의 일일기록은 무시해요)
   for (const cat of ['kbook','ebook']) for (const m of ['pages','books']) {
-    for (const stg of Object.keys(out[cat][m])) for (const ym of Object.keys(out[cat][m][stg])) if (ym.startsWith('2026-')) delete out[cat][m][stg][ym];
+    // 2026 학년도는 캡처만 써요 (2027년 1·2월 일일기록은 잠시 빼요)
+    for (const stg of Object.keys(out[cat][m])) for (const ym of Object.keys(out[cat][m][stg])) if (syOf(ym) === 2026) delete out[cat][m][stg][ym];
     const cap = capData()[cat]?.[m] || {};
     for (const stg of Object.keys(cap)) for (const mo of Object.keys(cap[stg])) (out[cat][m][stg] ||= {})[`2026-${String(mo).padStart(2,'0')}`] = cap[stg][mo];
   }
