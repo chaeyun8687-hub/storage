@@ -363,6 +363,14 @@ div.momCovT{display:flex;align-items:center;justify-content:center;font-size:12p
 .bcBtn svg{display:block}
 .bookBar{margin:0 0 10px}
 .pgT .totCol{background:#ebebeb}
+.thForm{display:flex;gap:8px;align-items:flex-end;flex-wrap:nowrap}
+.thForm label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.thForm label:nth-child(1),.thForm label:nth-child(2){flex:1.3 1 0}
+.thForm label:nth-child(3){flex:0 0 84px}
+.thForm label:nth-child(4){flex:1.1 1 0}
+.thForm label:nth-child(5){flex:0 0 72px}
+.thForm input{width:100%;min-width:0}
+.thForm button{flex:none}
 .certPrint{background:#fffdf7;border:10px double #b8860b;border-radius:6px;padding:26px 22px;text-align:center;color:#222;max-width:520px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;gap:10px;aspect-ratio:1/1.3}
 .certNo{margin:0;font-size:13px;text-align:left}
 .certTitle{margin:4px 0;font-size:32px;letter-spacing:.5em}
@@ -2844,7 +2852,8 @@ async function thBooks(ch){
   const base = hAll.reduce((a, h) => Math.max(a, Number(h.no) || 0), 0);
   const hist = hAll.filter(h => h.date >= ch.start && h.date <= ch.end).map(h => {
     const k = normTitle(h.title), it = Object.values(items.ebook || {}).find(x => normTitle(x.title) === k);
-    return { no: Number(h.no) || 0, title: h.title || '', author: h.author || '', pages: Number(h.pages) || Number(it?.pages) || 0, stage: h.stage || it?.stage || '-', date: h.date };
+    const stg = h.stage || it?.stage || '';
+    return { no: Number(h.no) || 0, title: h.title || '', author: h.author || '', pages: Number(h.pages) || Number(it?.pages) || 0, stage: stg || '-', hint: stg ? [] : dayEbookTitles(h.date), date: h.date };
   });
   const day = [];
   for (const ds of Object.keys(days).sort()) {
@@ -2858,6 +2867,16 @@ async function thBooks(ch){
   }
   day.forEach((b, i) => { b.no = base + i + 1; });
   return [...hist, ...day].sort((a, b) => a.date.localeCompare(b.date) || a.no - b.no);
+}
+// 그 날짜의 일일기록에 적힌 영어책 제목(완독) — 도장깨기 기록의 제목이 틀렸을 때 확인용이에요
+function dayEbookTitles(ds){
+  const out = new Set();
+  for (const en of matList(ds, 'e')) {
+    if (en.s !== 'done') continue;
+    const t = en.title || (items.ebook || {})[en.ref?.split(':')[1]]?.title || '';
+    if (t) out.add(t);
+  }
+  return [...out];
 }
 function certHtml(ch, doneAt){
   const [y, m, d] = doneAt.split('-').map(Number);
@@ -2916,10 +2935,10 @@ async function renderThousand(){
       <h3 class="sub" style="margin-top:0">도전리스트</h3>
       <div class="tbl"><table>
         <tr><th>기간</th><th>권수</th><th>상태</th><th>목록보기</th></tr>
-        ${rows.map(r => `<tr><td style="text-align:left;white-space:normal">${r.ch.start} ~ ${r.ch.end}${who(r) ? `<br><span class="mini">${who(r)}</span>` : ''}</td><td>${r.n} / ${r.ch.goal}</td><td>${r.st}</td><td><button class="sm" data-th="view" data-id="${r.ch.id}">${r.ch.id === thSel ? '보는 중' : '목록보기'}</button> ${r.st === '완료' ? `<button class="sm" data-th="cert" data-id="${r.ch.id}">상장</button>` : ''} <button class="sm" data-th="del" data-id="${r.ch.id}">삭제</button></td></tr>`).join('')}
+        ${rows.map(r => `<tr><td style="text-align:left;white-space:normal">${r.ch.start} ~ ${r.ch.end}${who(r) ? ` <span class="mini">${who(r)}</span>` : ''}</td><td>${r.n} / ${r.ch.goal}</td><td>${r.st}</td><td><button class="sm" data-th="view" data-id="${r.ch.id}">${r.ch.id === thSel ? '보는 중' : '목록보기'}</button> ${r.st === '완료' ? `<button class="sm" data-th="cert" data-id="${r.ch.id}">상장</button>` : ''} <button class="sm" data-th="del" data-id="${r.ch.id}">삭제</button></td></tr>`).join('')}
       </table></div>
       <h3 class="sub" style="margin:14px 0 6px">도전 추가</h3>
-      <div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
+      <div class="thForm">
         <label>시작일<input id="thNStart" type="date" value="${nStart}"></label>
         <label>끝일<input id="thNEnd" type="date" value="${iso(addD(parse(nStart), TH_DAYS - 1))}"></label>
         <label>목표 권수<input id="thNGoal" type="number" min="1" value="${TH_GOAL}"></label>
@@ -2931,7 +2950,7 @@ async function renderThousand(){
     </div>
     <div class="card">
       <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권 <span class="mini">· ${ch.start} ~ ${ch.end}</span></h3>
-      ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>단계</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td>${esc(b.stage || '-')}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>` : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
+      ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>단계</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td>${esc(b.stage || '-')}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}${b.hint?.length ? `<br><span class="mini">일일기록 같은 날: ${b.hint.map(esc).join(' / ')}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>` : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
     </div>`;
 }
 $('v-ebook1000').addEventListener('click', async e => {
