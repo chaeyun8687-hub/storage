@@ -471,8 +471,15 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7
 const isHex32 = s => /^[0-9a-f]{32}$/.test(String(s||''));
 
 /* ---------- 로그인 ---------- */
-sb.auth.onAuthStateChange((_e, session) => { me = session?.user || null; show(); });
-(async () => { const { data } = await sb.auth.getSession(); me = data.session?.user || null; show(); })();
+// 다른 창에서 로그인 정보가 갱신돼도(토큰 갱신) 같은 사용자면 화면을 다시 그리지 않아요
+function applySession(user){
+  const same = !!me && !!user && me.id === user.id;
+  me = user || null;
+  if (same) return;
+  show();
+}
+sb.auth.onAuthStateChange((_e, session) => applySession(session?.user));
+(async () => { const { data } = await sb.auth.getSession(); applySession(data.session?.user); })();
 $('gbtn').onclick = () => sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.href.split('#')[0] } });
 $('out').onclick = () => sb.auth.signOut();
 
@@ -2837,7 +2844,7 @@ async function thBooks(ch){
   const base = hAll.reduce((a, h) => Math.max(a, Number(h.no) || 0), 0);
   const hist = hAll.filter(h => h.date >= ch.start && h.date <= ch.end).map(h => {
     const k = normTitle(h.title), it = Object.values(items.ebook || {}).find(x => normTitle(x.title) === k);
-    return { no: Number(h.no) || 0, title: h.title || '', author: h.author || '', pages: Number(h.pages) || Number(it?.pages) || 0, stage: it?.stage || '-', date: h.date };
+    return { no: Number(h.no) || 0, title: h.title || '', author: h.author || '', pages: Number(h.pages) || Number(it?.pages) || 0, stage: h.stage || it?.stage || '-', date: h.date };
   });
   const day = [];
   for (const ds of Object.keys(days).sort()) {
