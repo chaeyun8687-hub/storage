@@ -2934,6 +2934,17 @@ async function openCert(id){
   }
   openModal(certHtml(ch, doneAt));
 }
+// 칭찬나무 A안: 나무 10그루, 나무마다 열매 색이 달라요. 책 한 권마다 열매 1개가 열리고 한 나무에 최대 100개예요. (하늘·땅 없이 나무와 열매만)
+const FRUIT_COLORS = ['#E24B4A', '#FAC775', '#97C459', '#ED93B1', '#EF9F27', '#7F77DD', '#1D9E75', '#378ADD', '#8B5E3C', '#D85A30'];
+const FRUIT_SPOTS = (() => {
+  let sd = 11;
+  const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  return Array.from({ length: 100 }, () => { const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()); return { x: 100 + Math.cos(a) * d * 70, y: 90 + Math.sin(a) * d * 60 }; });
+})();
+function fruitTree(i, c){
+  const fruits = FRUIT_SPOTS.slice(0, c).map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="${FRUIT_COLORS[i % FRUIT_COLORS.length]}"/>`).join('');
+  return `<svg viewBox="0 0 200 200" width="100%" role="img" aria-label="${i + 1}번 나무 ${c}권"><g fill="#9DC64E"><circle cx="100" cy="92" r="70"/><circle cx="62" cy="104" r="44"/><circle cx="138" cy="104" r="44"/><circle cx="100" cy="58" r="48"/><circle cx="66" cy="72" r="36"/><circle cx="134" cy="72" r="36"/></g><path d="M91 150 L109 150 L113 198 L87 198Z" fill="#8B5E3C"/>${fruits}</svg>`;
+}
 async function renderThousand(){
   const box = $('v-ebook1000');
   box.innerHTML = `<div class="card"><p class="mini">불러오는 중…</p></div>`;
@@ -2959,7 +2970,7 @@ async function renderThousand(){
       <p class="mini" style="margin:8px 0 0">2026.12.31까지는 도장깨기 기록, 2027.1.1부터는 일일기록의 영어책 완독을 더해요.</p>
       <p class="mini" style="margin:8px 0 0">${st === '진행중' ? `남은 권수 <b style="color:var(--ink)">${remain}</b>권 · 남은 ${daysLeft}일 동안 하루 ${perDay.toFixed(1)}권` : `상태 <b style="color:var(--ink)">${st}</b>`}</p>
       ${st === '완료' ? `<div class="row" style="margin-top:10px;gap:8px;align-items:center"><span>목표 ${ch.goal}권을 ${doneAt}에 채웠어요.</span><button class="primary sm" data-th="cert" data-id="${ch.id}">상장 보기 · 인쇄</button></div>` : ''}
-      <div class="forest">${trees.map((c, i) => `<figure class="treeCell">${treeSvg(i, c)}<figcaption>${c ? c + '권' : ''}</figcaption></figure>`).join('')}</div>
+      <div class="forest">${trees.map((c, i) => `<figure class="treeCell">${fruitTree(i, c)}<figcaption>${c ? c + '권' : ''}</figcaption></figure>`).join('')}</div>
     </div>
     <div class="card">
       <h3 class="sub" style="margin-top:0">도전리스트</h3>
