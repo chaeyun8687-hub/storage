@@ -1787,7 +1787,12 @@ $('v-day').addEventListener('click', async e => {
 function openBarcodeFind(cat, auto = false){
   openModal(`
     <div class="row"><h3 class="grow">바코드로 책 찾기</h3><button class="sm" id="mClose">닫기</button></div>
-    <div id="bfLiveBox"><div id="liveBox" class="liveBox"></div></div>
+    <div id="bfLiveBox"><div id="liveBox" class="liveBox"></div>
+      <div class="row"><button class="primary" id="bfLiveOcr">이 화면에서 숫자 읽기</button></div>
+      <details class="dbg"><summary class="mini">인식 기록 (문제 확인용)</summary>
+        <pre class="dbgLog" id="bfDbgLog">아직 인식 기록이 없어요.</pre>
+        <button type="button" class="sm" id="bfDbgCopy">기록 복사</button>
+      </details></div>
     <div class="row"><input id="bfIsbn" inputmode="numeric" placeholder="ISBN 직접 입력 (13자리 또는 10자리)" maxlength="20"><button id="bfOk">찾기</button></div>
     <p class="msg" id="bfMsg" aria-live="polite"></p>
     <div id="bfResult"></div>`);
@@ -1809,7 +1814,25 @@ function openBarcodeFind(cat, auto = false){
     go(c);
   };
   $('bfIsbn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bfOk').click(); } });
-  startLiveScan({ elementId: 'liveBox', onIsbn: c => { $('bfMsg').textContent = ''; go(c); } })
+  $('bfDbgCopy').onclick = async () => { try { await navigator.clipboard.writeText($('bfDbgLog').textContent); toast('기록을 복사했어요.'); } catch (e) { toast('복사하지 못했어요. 기록을 길게 눌러 복사해 주세요.'); } };
+  // 바코드 아래 숫자를 글자로 읽어요 (바코드 인식이 안 될 때)
+  $('bfLiveOcr').onclick = async () => {
+    const v = document.querySelector('#liveBox video');
+    if (!v || !v.videoWidth) { $('bfMsg').textContent = '카메라 화면이 아직 준비되지 않았어요. 잠시 뒤 다시 눌러 주세요.'; return; }
+    const cv = document.createElement('canvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    cv.getContext('2d').drawImage(v, 0, 0);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+    $('bfMsg').textContent = '숫자를 읽는 중이에요… (처음에는 조금 걸려요)';
+    try {
+      const c = await readIsbnByOcr(blob);
+      if (c) { vibrate(); $('bfMsg').textContent = ''; go(c); }
+      else $('bfMsg').textContent = '숫자를 찾지 못했어요. 바코드 아래 숫자가 화면 가운데 오도록 맞춘 뒤 다시 눌러 주세요.';
+    } catch (err) {
+      $('bfMsg').textContent = '숫자 읽기에 실패했어요. ISBN을 직접 입력해 주세요.';
+    }
+  };
+  startLiveScan({ elementId: 'liveBox', onLog: t => { const el = $('bfDbgLog'); if (el) el.textContent = t; }, onIsbn: c => { $('bfMsg').textContent = ''; go(c); } })
     .catch(() => { $('bfMsg').textContent = '카메라를 열지 못했어요. ISBN을 직접 입력해 주세요.'; $('bfLiveBox').classList.add('hidden'); });
 }
 function openBarcodeAdd(cat, done, opts = {}){
