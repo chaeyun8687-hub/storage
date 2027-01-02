@@ -2939,11 +2939,16 @@ const FRUIT_COLORS = ['#D62828', '#FFD60A', '#7B2CBF', '#FF7F11', '#FF4D8D', '#0
 const FRUIT_SPOTS = (() => {
   let sd = 11;
   const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
-  return Array.from({ length: 100 }, () => { const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()); return { x: 100 + Math.cos(a) * d * 70, y: 90 + Math.sin(a) * d * 60 }; });
+  const K = 1.105; // 잎 부분 세로 늘림 비율 (나무 그림과 같아야 해요)
+  const CANOPY = [[100, 92, 70], [62, 104, 44], [138, 104, 44], [100, 58, 48], [66, 72, 36], [134, 72, 36]];
+  const inCanopy = (x, y) => CANOPY.some(([cx, cy, r]) => { const cyT = 10 + (cy - 10) * K; return ((x - cx) / (r * 0.9)) ** 2 + ((y - cyT) / (r * K * 0.9)) ** 2 <= 1; });
+  const out = []; let guard = 0;
+  while (out.length < 100 && guard++ < 200000) { const x = 30 + rnd() * 140, y = 12 + rnd() * 166; if (inCanopy(x, y)) out.push({ x, y }); }
+  return out;
 })();
 function fruitTree(i, c){
-  const fruits = FRUIT_SPOTS.slice(0, c).map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${FRUIT_COLORS[i % FRUIT_COLORS.length]}" stroke="#2B3A12" stroke-width="1"/>`).join('');
-  return `<svg viewBox="0 0 200 200" width="100%" role="img" aria-label="${i + 1}번 나무 ${c}권"><g fill="#9DC64E" transform="translate(0 10) scale(1 1.171) translate(0 -10)"><circle cx="100" cy="92" r="70"/><circle cx="62" cy="104" r="44"/><circle cx="138" cy="104" r="44"/><circle cx="100" cy="58" r="48"/><circle cx="66" cy="72" r="36"/><circle cx="134" cy="72" r="36"/></g><path d="M91 188 L109 188 L111 198 L89 198Z" fill="#8B5E3C"/>${fruits}</svg>`;
+  const fruits = FRUIT_SPOTS.slice(0, c).map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${FRUIT_COLORS[i % FRUIT_COLORS.length]}"/>`).join('');
+  return `<svg viewBox="0 0 200 200" width="100%" role="img" aria-label="${i + 1}번 나무 ${c}권"><g fill="#9DC64E" transform="translate(0 10) scale(1 1.105) translate(0 -10)"><circle cx="100" cy="92" r="70"/><circle cx="62" cy="104" r="44"/><circle cx="138" cy="104" r="44"/><circle cx="100" cy="58" r="48"/><circle cx="66" cy="72" r="36"/><circle cx="134" cy="72" r="36"/></g><path d="M91 178 L109 178 L111 198 L89 198Z" fill="#8B5E3C"/>${fruits}</svg>`;
 }
 async function renderThousand(){
   const box = $('v-ebook1000');
@@ -2962,6 +2967,12 @@ async function renderThousand(){
   const trees = Array.from({ length: 10 }, (_, i) => Math.min(per, Math.max(0, n - i * per)));
   const nStart = iso(addD(parse(rows[rows.length - 1].ch.end), 1));
   const doneAt = st === '완료' ? books[ch.goal - 1].date : '';
+  const STG_ORD = ['J5', 'J4', 'J3', 'J2', 'J1'];
+  const stgCnt = {};
+  books.forEach(b => { const k = b.stage || '-'; stgCnt[k] = (stgCnt[k] || 0) + 1; });
+  const stgKeys = [...STG_ORD, ...Object.keys(stgCnt).filter(k => !STG_ORD.includes(k)).sort()];
+  const stgPct = c => n ? Math.round(c / n * 100) : 0;
+  const stgTable = `<div class="tbl"><table><tr><th>단계</th><th>권수</th><th>전체 대비</th></tr>${stgKeys.map(k => `<tr><td>${esc(k)}</td><td>${stgCnt[k] || 0}권</td><td>${stgPct(stgCnt[k] || 0)}%</td></tr>`).join('')}<tr style="font-weight:bold"><td>계</td><td>${n}권</td><td>100%</td></tr></table></div>`;
   const who = r => [r.ch.name, r.ch.grade].filter(Boolean).map(esc).join(' ');
   box.innerHTML = `
     <div class="card">
@@ -2990,7 +3001,9 @@ async function renderThousand(){
       <p class="msg" id="thMsg"></p>
     </div>
     <div class="card">
-      <h3 class="sub" style="margin-top:0">읽은 영어책 ${n}권 <span class="mini">· ${ch.start} ~ ${ch.end}</span></h3>
+      <h3 class="sub" style="margin-top:0">단계별 읽은 권수</h3>
+      ${stgTable}
+      <h3 class="sub" style="margin:14px 0 6px">읽은 영어책 ${n}권 <span class="mini">· ${ch.start} ~ ${ch.end}</span></h3>
       ${books.length ? `<div class="tbl thList"><table><tr><th>번호</th><th>날짜</th><th>단계</th><th>책</th><th>쪽수</th></tr>${books.slice().reverse().map(b => `<tr><td>${b.no || '-'}</td><td>${b.date}</td><td>${esc(b.stage || '-')}</td><td style="text-align:left;white-space:normal">${esc(b.title || '')}${b.author ? `<span class="mini"> · ${esc(b.author)}</span>` : ''}${b.hint?.length ? `<br><span class="mini">일일기록 같은 날: ${b.hint.map(esc).join(' / ')}</span>` : ''}</td><td>${b.pages || '-'}</td></tr>`).join('')}</table></div>` : '<p class="mini">이 기간에 읽은 영어책이 없어요.</p>'}
     </div>`;
 }
